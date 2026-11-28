@@ -15,7 +15,7 @@ from app.core.security_events import SecurityEventBuffer
 from app.models.case import CaseAuditEventModel
 from app.models.security_event import ApiKeySightingModel, SecurityEventModel
 from app.services.security_alert_service import derive_alerts
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 #: At most this many rows are read to build one overview (a window under attack could hold more; the page says so).
 MAX_ROWS_READ = 20_000
@@ -35,6 +35,10 @@ NOTES = (
     "proxy is configured as trusted.",
     "Nothing here blocks anything. Blocking is done by the lockout, the rate limits and the request size caps.",
 )
+
+
+#: Retention is by age; this also bounds the table, so requests that need no key cannot grow it without limit.
+MAX_ROWS_STORED = 100_000
 
 
 def _aware(value: datetime) -> datetime:
@@ -93,6 +97,11 @@ async def flush_security_events(buffer: SecurityEventBuffer, session: Any) -> in
         buffer.restore(buckets)  # keep the counts for the next attempt: a refused write must not erase evidence of an attack
         buffer.restore_sightings(sightings)
         raise
+    excess = (await session.execute(select(func.count()).select_from(SecurityEventModel))).scalar_one() - MAX_ROWS_STORED
+    if excess > 0:
+        oldest = select(SecurityEventModel.id).order_by(SecurityEventModel.bucket_minute.asc(), SecurityEventModel.recorded_at.asc()).limit(excess)
+        await session.execute(delete(SecurityEventModel).where(SecurityEventModel.id.in_(oldest)))
+        await session.commit()
     return len(buckets)
 
 

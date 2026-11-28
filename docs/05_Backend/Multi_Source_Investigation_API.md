@@ -46,4 +46,5 @@ Synchronous execution (no progress state); result size caps: report 60,000 chara
 * **New reason code** `REPEATED_OBSERVATION_ONLY` (disclosure) and rule version `suff-v3`.
 * **LLM bound:** with `use_llm=true` at most 5 incidents are analysed; others report `llm_status = skipped:llm_incident_limit`.
 * **Concurrency:** concurrent identical requests for one case are serialised; later ones return the stored result (200, `reused: true`).
+* **Run identity and review:** the POST body and the `status` and `report` sections carry `investigation_id` (the stored run). `POST .../investigations/multisource/review` (case lead only) takes `decision`, `evidence_fingerprint`, `investigation_id` and an optional `note`; it returns 409 when that id is not the latest stored run (a `force` run keeps the fingerprint but has a new id) or the evidence changed, and 422 without the id.
 * **Activity feed:** `GET /cases/{id}/activity` returns, for action `case_multisource_investigation`, `details = {summary_only: true, schema, evidence_fingerprint, use_llm, counts, verdicts[], ledger_head, ledger_verified}`; use the section endpoints for the full document.

@@ -540,13 +540,13 @@ async def review_multisource_investigation(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """
-    Human review record. Only the case lead can write it. It is bound to the evidence fingerprint the reviewer saw, appended to the
-    audit trail, and becomes 'stale' automatically if the case evidence changes afterwards. It does not change the investigation.
+    Human review record. Only the case lead can write it. It is bound to the run and evidence fingerprint the reviewer saw (409 if a
+    newer run exists), appended to the audit trail, and becomes 'stale' automatically if the case evidence changes afterwards. It does not change the investigation.
     """
     try:
         return await MultiSourceInvestigationService().review(
             session=session, case_id=case_id, actor=analyst, decision=request.decision,
-            evidence_fingerprint=request.evidence_fingerprint, note=request.note,
+            evidence_fingerprint=request.evidence_fingerprint, investigation_id=request.investigation_id, note=request.note,
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)

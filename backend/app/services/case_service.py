@@ -108,9 +108,14 @@ from app.services.attack_reference_service import resolve_attack_reference
 from app.modules.ai.guardrails.sufficiency_gate import apply_sufficiency_disclosure, evaluate_sufficiency
 from app.modules.evidence_domains.model import stored_event_time_unknown
 from app.modules.evidence_domains.contradictions import detect_contradictions, observations_from_stored
+from app.modules.correlation.mitre import map_techniques
+from app.modules.correlation.mitre_endpoint import map_endpoint_techniques
+from app.modules.correlation.models import MitreMapping
+from app.modules.correlation.normalize import normalize_records
+from app.modules.evidence_domains.domain_attack import map_domain_techniques
 from app.modules.ai.llm.manager import get_llm_provider
 from app.modules.ai.llm.protocol import LLMProvider
-from app.modules.ai.prompt_builder import InvestigationPromptBuilder
+from app.modules.ai.prompt_builder import InvestigationPromptBuilder, validate_local_model_override
 from app.modules.ai.reporting import (
     ContextIntegrityError,
     DeterministicReportSynthesizer,
@@ -120,10 +125,12 @@ from app.modules.ai.response_parser import (
     ResponseParsingError,
 )
 from app.modules.threatintel.local_engine import LocalThreatIntelEngine
-from app.services.multisource_investigation_service import MULTISOURCE_ACTION, activity_summary, case_sufficiency_summaries
+from app.services.multisource_investigation_service import MAX_EVIDENCE_PER_RUN, MULTISOURCE_ACTION, activity_summary, case_sufficiency_summaries
 from app.services.query_service import InvestigationQueryService
 
 svc_logger = logger.bind(component="case_service")
+
+MAX_EVIDENCE_PER_SYNTHESIS = MAX_EVIDENCE_PER_RUN
 
 
 def _is_unlinked_or_missing_hash(sha256_str: str | None) -> bool:
@@ -215,6 +222,17 @@ def _context_entities(ev: Any, observation: Any) -> list[ExtractedEntityItem]:
         )
         for ent in (ev.entities or [])
     ]
+
+
+def _rule_matches(stored_records: list[tuple[uuid.UUID, Any, str | None]]) -> list[MitreMapping]:
+    """Deterministic ATT&CK rule matches over (event id, raw payload, stored SHA-256), using the multi-source path's rule tables."""
+    normalized = normalize_records(
+        [payload if isinstance(payload, dict) else None for _key, payload, _sha in stored_records],
+        digests=[sha for _key, _payload, sha in stored_records],
+        event_keys=[key for key, _payload, _sha in stored_records],
+    )
+    return (map_techniques(normalized.events) + map_endpoint_techniques(normalized.events)
+            + map_domain_techniques(normalized.observations))
 
 
 class CaseService:
@@ -688,6 +706,12 @@ class CaseService:
             raise CodedHTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Target analyst does not exist or is deactivated.",
+                code="ASSIGNMENT_TARGET_INVALID",
+            )
+        if target.global_role == "ingest":
+            raise CodedHTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ingest accounts cannot be assigned to a case.",
                 code="ASSIGNMENT_TARGET_INVALID",
             )
 
@@ -1254,6 +1278,7 @@ class CaseService:
         prompt_builder: InvestigationPromptBuilder | None = None,
         audit_action: str = "case_investigation_synthesized",
         session_release_callback: Any | None = None,
+        rule_matches: list[MitreMapping] | None = None,
         **kwargs: Any,
     ) -> tuple[InvestigationValidationResult, InvestigationContext]:
         """
@@ -1266,6 +1291,8 @@ class CaseService:
         Phase C: Acquire fresh database session, revalidate analyst active status, case eligibility,
                  assignment role, exact evidence set equality, and content/attribute fingerprint;
                  write transactional audit event and fail closed if audit fails.
+
+        ``rule_matches``, when given, is filled with the deterministic ATT&CK rule matches over the same stored records.
         """
         # Handle backwards-compatible positional call: (session, case_id, actor, request)
         if isinstance(case_id, (AsyncSession, object)) and hasattr(case_id, "execute") and actor is not None and isinstance(actor, uuid.UUID):
@@ -1339,16 +1366,31 @@ class CaseService:
             if request.time_window_end is not None:
                 ev_stmt = ev_stmt.where(NormalizedEventModel.event_timestamp < request.time_window_end)
 
+            # Counted before anything is loaded; the same limit as the multi-source investigation.
+            in_scope = (await phase_a_session.execute(
+                ev_stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
+            )).scalar_one()
+            if in_scope > MAX_EVIDENCE_PER_SYNTHESIS:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"The case has {in_scope} evidence items in this scope; the limit per synthesis is "
+                           f"{MAX_EVIDENCE_PER_SYNTHESIS}. Narrow the time window.",
+                )
+
             ev_res = await phase_a_session.execute(ev_stmt)
             orm_rows = ev_res.unique().all()
 
             # ADR-013 Revision 2 (suff-v4): the SAME pure detector as the incident path, over observations re-derived from the PRESERVED raw
             # payloads of this case's evidence only (the rows above were selected through case_evidence for this case). Findings are facts;
             # the single gate below decides the verdict. Nothing here changes authorization, case scoping or the evidence snapshot.
-            domain_observations = observations_from_stored(
+            stored_records = [
                 (ev.id, ev.raw_evidence.raw_payload, ev.raw_evidence.sha256_hash) for ev, _link in orm_rows if ev.raw_evidence is not None
-            )
-            contradiction_candidates = detect_contradictions(domain_observations)
+            ]
+            # CPU-bound work runs in a thread so that other requests are still served meanwhile.
+            domain_observations = await asyncio.to_thread(observations_from_stored, stored_records)
+            contradiction_candidates = await asyncio.to_thread(detect_contradictions, domain_observations)
+            if rule_matches is not None:
+                rule_matches.extend(await asyncio.to_thread(_rule_matches, stored_records))
             # Stage 7B (D1): for domain evidence the canonical context entities are the SAME ones the incident path uses: the entities the
             # approved adapter derives from the PRESERVED raw payload. The stored ``normalized_payload["entities"]`` and any client field
             # are never read for this, so nothing client-supplied becomes a trusted canonical entity.
@@ -1542,10 +1584,17 @@ class CaseService:
 
             active_llm = llm_provider or get_llm_provider()
             default_model = getattr(active_llm, "model_name", "llama3.1:8b")
-            target_model = request.model_override or default_model
+            try:
+                target_model = validate_local_model_override(request.model_override, default_model)
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="model_override is not an approved model.",
+                ) from None
 
             builder = context_builder or InvestigationContextBuilder()
-            context = builder.build_structured_context(
+            context = await asyncio.to_thread(
+                builder.build_structured_context,
                 events=context_events,
                 investigation_id=uuid.uuid4(),
                 root_event_id=request.root_event_id,
@@ -1886,6 +1935,7 @@ class CaseService:
         if request is None:
             request = CaseInvestigationSynthesizeRequest()
 
+        rule_matches: list[MitreMapping] = []
         validation_result, context = await self.synthesize_case_investigation(
             case_id=case_id,
             actor=actor,
@@ -1893,6 +1943,7 @@ class CaseService:
             session_factory=session_factory,
             session=session,
             audit_action="case_report_synthesized",
+            rule_matches=rule_matches,
             **kwargs,
         )
         synthesizer = DeterministicReportSynthesizer()
@@ -1900,6 +1951,7 @@ class CaseService:
             validation_result=validation_result,
             context=context,
             is_server_verified=True,
+            rule_mappings=rule_matches,
         )
 
     async def export_case_report(

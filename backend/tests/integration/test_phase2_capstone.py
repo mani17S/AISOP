@@ -369,8 +369,10 @@ async def test_phase2_capstone_full_pipeline_service_orchestration(db_session):
 
     # 1. Executive Brief
     exec_brief = bundle.executive_brief
-    assert exec_brief.incident_severity == IncidentSeverityTier.HIGH
-    assert "High incident severity" in exec_brief.severity_justification
+    # The model suggests T1059.001, but no detection rule ran: these flat Sysmon records have no correlation adapter, so the
+    # suggestion alone must not set a severity tier.
+    assert exec_brief.incident_severity == IncidentSeverityTier.INCONCLUSIVE
+    assert "no detection rule confirms" in exec_brief.severity_justification
     assert "CORP-FIN-WS01" in exec_brief.evidenced_affected_assets
     assert len(exec_brief.key_confirmed_findings) >= 1
     assert "enriched against local threat intelligence feeds" in exec_brief.threat_intelligence_context

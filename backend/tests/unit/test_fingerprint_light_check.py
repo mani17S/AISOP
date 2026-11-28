@@ -225,13 +225,13 @@ async def test_stale_flag_and_review_follow_the_light_fingerprint(db_session, ap
     async with Keep(client):
         assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 201
         status = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
-        fp = status["evidence_fingerprint"]
+        fp, run = status["evidence_fingerprint"], status["investigation_id"]
         assert status["stale_evidence"] is False and status["review"]["state"] == "not_reviewed"
 
         wrong = "0" * 64
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": wrong}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": wrong, "investigation_id": run}, headers=bearer(token))
         assert r.status_code == 409
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp, "investigation_id": run}, headers=bearer(token))
         assert r.status_code == 200 and r.json()["state"] == "approved"
         assert (await client.get(EXPORT.format(cid=case.id), headers=bearer(token))).status_code == 200
 
@@ -239,7 +239,7 @@ async def test_stale_flag_and_review_follow_the_light_fingerprint(db_session, ap
         await link_all_events(db_session, case, lead)
         after = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
         assert after["stale_evidence"] is True and after["review"]["state"] == "stale"
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp, "investigation_id": run}, headers=bearer(token))
         assert r.status_code == 409
         assert (await client.get(EXPORT.format(cid=case.id), headers=bearer(token))).status_code == 409
 
@@ -281,7 +281,7 @@ async def test_start_loads_inputs_once_and_the_checks_use_only_the_light_query(d
         status = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
         assert counts == {"rows": 0, "inputs": 0, "light": 1}
         reset()
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"]}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "investigation_id": status["investigation_id"]}, headers=bearer(token))
         assert r.status_code == 200 and counts == {"rows": 0, "inputs": 0, "light": 1}
         reset()
         assert (await client.get(EXPORT.format(cid=case.id), headers=bearer(token))).status_code == 200

@@ -140,6 +140,10 @@ async def get_case_assignment_context(
             code="AUTHORIZATION_SERVICE_UNAVAILABLE",
         )
 
+    # An ingest (sensor) account has no case access, whatever assignment rows exist.
+    if analyst.global_role == GlobalRole.INGEST:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found or access denied.")
+
     svc = case_service or CaseService()
     try:
         context = await svc.get_assignment_context(

@@ -27,6 +27,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.core.rbac import is_canonical_token
 from app.core.errors import RATE_LIMITED, build_body
 
 
@@ -165,14 +166,19 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         """
         # 1. Authorization header (Bearer or API key)
         auth_header = request.headers.get("Authorization")
+        api_key = (request.headers.get("X-API-Key") or "").strip()
+        # A platform key sent in X-API-Key is the same credential as the Bearer form.
+        if not auth_header and is_canonical_token(api_key):
+            auth_header = f"Bearer {api_key}"
         if auth_header:
-            digest = hashlib.sha256(auth_header.strip().encode("utf-8")).hexdigest()[:16]
+            parts = auth_header.split()
+            spelled = f"Bearer {parts[1]}" if len(parts) == 2 and parts[0].lower() == "bearer" else auth_header.strip()
+            digest = hashlib.sha256(spelled.encode("utf-8")).hexdigest()[:16]
             return f"auth:{digest}"
 
         # 2. X-API-Key header
-        api_key = request.headers.get("X-API-Key")
         if api_key:
-            digest = hashlib.sha256(api_key.strip().encode("utf-8")).hexdigest()[:16]
+            digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
             return f"key:{digest}"
 
         # 3. Client IP address (X-Forwarded-For only from verified trusted proxies, read from the right)

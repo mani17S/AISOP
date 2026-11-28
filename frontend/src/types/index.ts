@@ -739,6 +739,8 @@ export interface MultiSourceReview {
 export interface MultiSourceReviewRequest {
   decision: 'approved' | 'rejected';
   evidence_fingerprint: string;
+  /** The stored run the lead is looking at. A review is refused if a newer run exists. */
+  investigation_id: string;
   note?: string;
 }
 
@@ -761,6 +763,7 @@ export interface MultiSourceInvestigation {
   use_llm: boolean;
   workflow_version: string;
   evidence_fingerprint: string;
+  investigation_id: string;
   management?: ManagementView;
   counts: Record<string, number>;
   sources: { source_type: string; events: number; distinct_raw_records: number }[];

@@ -452,7 +452,7 @@ describe('lead review (human approval record)', () => {
     reviewed_at: state === 'not_reviewed' ? null : '2026-11-21T10:00:00Z', note,
   });
   const show = (r: ReturnType<typeof rev>, canReview = true, caseClosed = false) =>
-    render(<ReviewStep caseId="c1" fingerprint={'a'.repeat(64)} canReview={canReview} caseClosed={caseClosed} initialReview={r} />);
+    render(<ReviewStep caseId="c1" fingerprint={'a'.repeat(64)} investigationId="run-1" canReview={canReview} caseClosed={caseClosed} initialReview={r} />);
 
   it('says plainly what the state is, by word and not by colour', () => {
     assert.ok(show(rev('not_reviewed')).includes('Not reviewed.'));

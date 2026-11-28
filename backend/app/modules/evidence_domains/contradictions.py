@@ -36,7 +36,9 @@ All thresholds are named constants in this module. No additive score, no point d
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Literal, Optional, Sequence
+from functools import partial
+from itertools import chain
+from typing import Any, Callable, Iterable, Iterator, Literal, Optional, Sequence
 import uuid
 
 from app.modules.evidence.independence import LINK_STRONG, LINK_SPECIFIC, LINK_WEAK, entity_link_strength
@@ -151,8 +153,25 @@ def attachment_precedes_delivery(mail: Observation, artefact: Observation) -> bo
 
 
 # ── detectors ───────────────────────────────────────────────────────────────
-def _ordering(observations: Sequence[Observation]) -> list[ContradictionCandidate]:
-    out: list[ContradictionCandidate] = []
+# Pairs grow with the square of a group, so each detector yields (sort key, builder) and the model object is built only for the
+# MAX_CANDIDATES findings that are returned.
+_Key = tuple[str, str, str, str]
+_Found = Iterator[tuple[_Key, Callable[[], ContradictionCandidate]]]
+
+
+def _candidate(kind: ContradictionKind, proposition: str, a: Observation, b: Observation, **fields: Any) -> ContradictionCandidate:
+    return ContradictionCandidate(
+        kind=kind, proposition=proposition, evidence_ids=(a.key, b.key), sources=(a.source_system, b.source_system),
+        times=(a.event_time, b.event_time),  # type: ignore[arg-type]
+        time_quality=(_tq(a), _tq(b)), link_strength=_link_strength(a, b), reliability=(a.trust_class.value, b.trust_class.value), **fields,
+    )
+
+
+def _found(kind: ContradictionKind, proposition: str, a: Observation, b: Observation, **fields: Any) -> tuple[_Key, Callable[[], ContradictionCandidate]]:
+    return (kind.value, proposition, str(a.key), str(b.key)), partial(_candidate, kind, proposition, a, b, **fields)
+
+
+def _ordering(observations: Sequence[Observation]) -> _Found:
     mails = [o for o in observations if o.evidence_type == "email.message"]
     files = [o for o in observations if o.evidence_type == "forensic.file"]
     for m in mails:
@@ -169,15 +188,10 @@ def _ordering(observations: Sequence[Observation]) -> list[ContradictionCandidat
                 expl = Explanation.CLOCK_SKEW_WITHIN_TOLERANCE
             else:
                 expl = None
-            out.append(ContradictionCandidate(
-                kind=ContradictionKind.ORDERING, proposition="attachment_delivery_order",
-                evidence_ids=(m.key, f.key), sources=(m.source_system, f.source_system),
-                times=(m.event_time, f.event_time),  # type: ignore[arg-type]
-                time_quality=(_tq(m), _tq(f)), claims=("delivery", "artefact_earlier"),
-                link_strength=_link_strength(m, f), independence=source_independence(m, f), overlap_seconds=abs(reversal),
-                reliability=(m.trust_class.value, f.trust_class.value), explanation=expl, resolution_hint=HINT_ORDERING,
-            ))
-    return out
+            yield _found(
+                ContradictionKind.ORDERING, "attachment_delivery_order", m, f, claims=("delivery", "artefact_earlier"),
+                independence=source_independence(m, f), overlap_seconds=abs(reversal), explanation=expl, resolution_hint=HINT_ORDERING,
+            )
 
 
 def _outcome_key(o: Observation) -> Optional[tuple]:
@@ -189,7 +203,7 @@ def _outcome_key(o: Observation) -> Optional[tuple]:
     return None
 
 
-def _outcome(observations: Sequence[Observation]) -> list[ContradictionCandidate]:
+def _outcome(observations: Sequence[Observation]) -> _Found:
     groups: dict[tuple, list[Observation]] = {}
     for o in observations:
         if not _dated(o) or o.outcome not in ("success", "failure"):
@@ -197,7 +211,6 @@ def _outcome(observations: Sequence[Observation]) -> list[ContradictionCandidate
         k = _outcome_key(o)
         if k is not None:
             groups.setdefault(k, []).append(o)
-    out: list[ContradictionCandidate] = []
     for key, items in sorted(groups.items(), key=lambda kv: kv[0]):
         items.sort(key=lambda o: (o.event_time, str(o.key)))
         for i, a in enumerate(items):
@@ -210,14 +223,10 @@ def _outcome(observations: Sequence[Observation]) -> list[ContradictionCandidate
                     continue  # same-source pairs stay with the existing same-sensor detectors
                 allow = key[0] == "connection_allowed"
                 names = {"success": "allowed" if allow else "success", "failure": "denied" if allow else "failure"}
-                out.append(ContradictionCandidate(
-                    kind=ContradictionKind.OUTCOME, proposition=key[0],
-                    evidence_ids=(a.key, b.key), sources=(a.source_system, b.source_system), times=(a.event_time, b.event_time),  # type: ignore[arg-type]
-                    time_quality=(_tq(a), _tq(b)), claims=(names[a.outcome], names[b.outcome]),
-                    link_strength=_link_strength(a, b), independence=ind, overlap_seconds=abs(gap),
-                    reliability=(a.trust_class.value, b.trust_class.value), explanation=None, resolution_hint=HINT_OUTCOME,
-                ))
-    return out
+                yield _found(
+                    ContradictionKind.OUTCOME, key[0], a, b, claims=(names[a.outcome], names[b.outcome]), independence=ind,
+                    overlap_seconds=abs(gap), explanation=None, resolution_hint=HINT_OUTCOME,
+                )
 
 
 def _principal(o: Observation) -> Optional[tuple[str, str]]:
@@ -228,7 +237,7 @@ def _principal(o: Observation) -> Optional[tuple[str, str]]:
     return (issuer, ident) if issuer and ident else None
 
 
-def _identity(observations: Sequence[Observation]) -> list[ContradictionCandidate]:
+def _identity(observations: Sequence[Observation]) -> _Found:
     groups: dict[str, list[Observation]] = {}
     for o in observations:
         if not _dated(o):
@@ -236,7 +245,6 @@ def _identity(observations: Sequence[Observation]) -> list[ContradictionCandidat
         sess = [v for t, v in o.entities if t == "logon_session"]
         if len(sess) == 1:
             groups.setdefault(sess[0], []).append(o)
-    out: list[ContradictionCandidate] = []
     for sess, items in sorted(groups.items()):
         items.sort(key=lambda o: (o.event_time, str(o.key)))
         for i, a in enumerate(items):
@@ -251,17 +259,13 @@ def _identity(observations: Sequence[Observation]) -> list[ContradictionCandidat
                 gap = (b.event_time - a.event_time).total_seconds()  # type: ignore[operator]
                 if gap > IDENTITY_RELEVANCE_WINDOW_SECONDS:
                     continue
-                out.append(ContradictionCandidate(
-                    kind=ContradictionKind.IDENTITY, proposition="session_principal",
-                    evidence_ids=(a.key, b.key), sources=(a.source_system, b.source_system), times=(a.event_time, b.event_time),  # type: ignore[arg-type]
-                    time_quality=(_tq(a), _tq(b)), claims=("principal_a", "principal_b"),
-                    link_strength=_link_strength(a, b), independence=source_independence(a, b), overlap_seconds=abs(gap),
-                    reliability=(a.trust_class.value, b.trust_class.value), explanation=None, resolution_hint=HINT_IDENTITY,
-                ))
-    return out
+                yield _found(
+                    ContradictionKind.IDENTITY, "session_principal", a, b, claims=("principal_a", "principal_b"),
+                    independence=source_independence(a, b), overlap_seconds=abs(gap), explanation=None, resolution_hint=HINT_IDENTITY,
+                )
 
 
-def _temporal(observations: Sequence[Observation]) -> list[ContradictionCandidate]:
+def _temporal(observations: Sequence[Observation]) -> _Found:
     groups: dict[str, list[Observation]] = {}
     for o in observations:
         if not _dated(o):
@@ -269,7 +273,6 @@ def _temporal(observations: Sequence[Observation]) -> list[ContradictionCandidat
         for t, v in o.entities:
             if t == "event_correlation":
                 groups.setdefault(v, []).append(o)
-    out: list[ContradictionCandidate] = []
     for _corr, items in sorted(groups.items()):
         items.sort(key=lambda o: (o.event_time, str(o.key)))
         for i, a in enumerate(items):
@@ -282,29 +285,22 @@ def _temporal(observations: Sequence[Observation]) -> list[ContradictionCandidat
                 if not same_event or gap <= CLOCK_SKEW_TOLERANCE_SECONDS:
                     continue  # a different phase of the request, or a difference within the clock-skew tolerance
                 both_valid = a.time_status == TimeStatus.VALID and b.time_status == TimeStatus.VALID
-                out.append(ContradictionCandidate(
-                    kind=ContradictionKind.TEMPORAL, proposition="event_time",
-                    evidence_ids=(a.key, b.key), sources=(a.source_system, b.source_system), times=(a.event_time, b.event_time),  # type: ignore[arg-type]
-                    time_quality=(_tq(a), _tq(b)), claims=("earlier_time", "later_time"),
-                    link_strength=_link_strength(a, b), independence=source_independence(a, b), overlap_seconds=abs(gap),
-                    reliability=(a.trust_class.value, b.trust_class.value),
+                yield _found(
+                    ContradictionKind.TEMPORAL, "event_time", a, b, claims=("earlier_time", "later_time"),
+                    independence=source_independence(a, b), overlap_seconds=abs(gap),
                     explanation=None if both_valid else Explanation.TIMEZONE_ASSUMED, resolution_hint=HINT_TEMPORAL,
-                ))
-    return out
+                )
 
 
 def detect_contradictions(observations: Iterable[Observation]) -> tuple[ContradictionCandidate, ...]:
     """Deterministic: same input, same output, same order. Bounded to ``MAX_CANDIDATES``."""
     obs = [o for o in observations if o.counts_for_corroboration]  # analyst statements, unclassified evidence and TI never take part
-    found = _ordering(obs) + _outcome(obs) + _identity(obs) + _temporal(obs)
-    seen: set[tuple[str, str, str, str]] = set()
-    unique: list[ContradictionCandidate] = []
-    for c in sorted(found, key=lambda c: (c.kind.value, c.proposition, str(c.evidence_ids[0]), str(c.evidence_ids[1]))):
-        k = (c.kind.value, c.proposition, str(c.evidence_ids[0]), str(c.evidence_ids[1]))
-        if k not in seen:
-            seen.add(k)
-            unique.append(c)
-    return tuple(unique[:MAX_CANDIDATES])
+    best: dict[_Key, Callable[[], ContradictionCandidate]] = {}  # one per key, trimmed to the smallest keys as it grows
+    for key, build in chain(_ordering(obs), _outcome(obs), _identity(obs), _temporal(obs)):
+        best.setdefault(key, build)
+        if len(best) >= 2 * MAX_CANDIDATES:
+            best = dict(sorted(best.items())[:MAX_CANDIDATES])
+    return tuple(build() for _key, build in sorted(best.items())[:MAX_CANDIDATES])
 
 
 def observations_from_stored(rows: Iterable[tuple[uuid.UUID, Any, Optional[str]]]) -> list[Observation]:

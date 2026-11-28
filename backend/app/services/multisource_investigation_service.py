@@ -41,8 +41,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from app.core.rbac import AuthenticatedAnalyst
-from app.models.case import CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
+from app.core.rbac import AuthenticatedAnalyst, can_link_case_evidence
+from app.models.analyst import Analyst
+from app.models.case import CaseAssignmentModel, CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
 from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_rationale
 from app.modules.correlation.mitre import MAPPING_VERSION
@@ -239,6 +240,16 @@ class MultiSourceInvestigationService:
         )
         return (await session.execute(stmt)).scalars().first()
 
+    @staticmethod
+    async def _may_write(session: AsyncSession, case_id: uuid.UUID, analyst_id: uuid.UUID) -> bool:
+        """Whether the account is active and still an investigator or lead of the case."""
+        row = (await session.execute(
+            select(Analyst.global_role, Analyst.is_active, CaseAssignmentModel.case_role)
+            .join(CaseAssignmentModel, CaseAssignmentModel.analyst_id == Analyst.id)
+            .where(CaseAssignmentModel.case_id == case_id, Analyst.id == analyst_id)
+        )).first()
+        return row is not None and bool(row.is_active) and can_link_case_evidence(row.global_role, row.case_role)
+
     # ── start ───────────────────────────────────────────────────────────────
     async def start(
         self,
@@ -291,8 +302,10 @@ class MultiSourceInvestigationService:
             payload = dict(latest.details)
             payload["created_at"] = _iso(latest.created_at)
             payload["reused"] = True
+            payload["investigation_id"] = str(latest.id)
             return False, payload
 
+        could_write = await self._may_write(session, case_id, actor.analyst_id)
         await session.rollback()  # end the read transaction: no connection is held during inference
 
         # The optional local ATT&CK catalogue is only needed when a model is invoked; resolved lazily, loaded at most once.
@@ -307,6 +320,14 @@ class MultiSourceInvestigationService:
         if self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), use_llm) != fp:
             await session.rollback()
             raise EvidenceChanged("Case evidence changed while the investigation was running; the result was discarded.")
+        # The run can take long: the case may have closed, or the starter lost the role that allows writing to it.
+        status_now = (await session.execute(select(CaseModel.status).where(CaseModel.id == case_id))).scalar_one_or_none()
+        if status_now in (CaseStatus.CLOSED.value, CaseStatus.ARCHIVED.value):
+            await session.rollback()
+            raise CaseClosed("The case was closed while the investigation was running; the result was discarded.")
+        if could_write and not await self._may_write(session, case_id, actor.analyst_id):
+            await session.rollback()
+            raise CaseNotFound("Case not found or access denied.")
 
         if payload is None:
             payload = self.build_payload(result, fp, use_llm)
@@ -314,8 +335,9 @@ class MultiSourceInvestigationService:
         payload["created_at"] = _iso(now)
         payload["started_by"] = actor.username
         first_context = next((i["context_sha256"] for i in payload["incidents"]), None)
+        run_id = uuid.uuid4()
         audit = CaseAuditEventModel(
-            id=uuid.uuid4(),
+            id=run_id,
             case_id=case_id,
             actor_analyst_id=actor.analyst_id,
             actor_username=actor.username,
@@ -331,8 +353,8 @@ class MultiSourceInvestigationService:
             await session.rollback()
             svc_logger.error("Multi-source audit write failed: result suppressed", error_type=type(exc).__name__)
             raise PersistenceFailed("Audit logging failed; the investigation result was not stored.") from None
-        payload["reused"] = False
-        return True, payload
+        # The run id is the audit row id; it is added to what is returned, not to the stored document.
+        return True, {**payload, "reused": False, "investigation_id": str(run_id)}
 
     # ── retrieval ───────────────────────────────────────────────────────────
     async def get_section(
@@ -347,6 +369,7 @@ class MultiSourceInvestigationService:
         stale = current != payload.get("evidence_fingerprint")
         view = self.section_view(payload, section, stale)
         if section in (MultiSourceSection.STATUS, MultiSourceSection.REPORT):
+            view["investigation_id"] = str(latest.id)
             view["review"] = await self._review_view(session, case_id, latest, stale)
         return view
 
@@ -374,9 +397,10 @@ class MultiSourceInvestigationService:
         actor: AuthenticatedAnalyst,
         decision: str,
         evidence_fingerprint: str,
+        investigation_id: uuid.UUID,
         note: Optional[str],
     ) -> dict[str, Any]:
-        """Record the lead's decision on the latest stored investigation. Append-only; never edits the investigation itself."""
+        """Record the lead's decision on the latest stored investigation, which must be the run the lead names. Append-only."""
         case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
         if case is None:
             raise CaseNotFound("Case not found or access denied.")
@@ -387,7 +411,7 @@ class MultiSourceInvestigationService:
             raise NoInvestigation("No multi-source investigation has been started for this case.")
         stored_fp = (latest.details or {}).get("evidence_fingerprint")
         current_fp = self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), bool((latest.details or {}).get("use_llm")))
-        if evidence_fingerprint != stored_fp or current_fp != stored_fp:
+        if investigation_id != latest.id or evidence_fingerprint != stored_fp or current_fp != stored_fp:
             raise InvestigationMismatch("The investigation or its evidence changed; reload it and review the current result.")
         clean_note = None
         if note:

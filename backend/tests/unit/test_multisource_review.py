@@ -39,13 +39,17 @@ async def run_investigation(client, token, case):
     return s.json()
 
 
+def review_body(status, decision="approved"):
+    return {"decision": decision, "evidence_fingerprint": status["evidence_fingerprint"], "investigation_id": status["investigation_id"]}
+
+
 @pytest.mark.anyio
 async def test_lead_review_flow_not_reviewed_then_approved_and_shown_in_status_and_report(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvA")
     async with Keep(client):
         status = await run_investigation(client, token, case)
         assert status["review"]["state"] == "not_reviewed"
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "note": "Checked the timeline against the host log."}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"investigation_id": status["investigation_id"], "decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "note": "Checked the timeline against the host log."}, headers=bearer(token))
         assert r.status_code == 200, r.text
         assert r.json()["state"] == "approved" and r.json()["reviewed_by"] == lead.username and r.json()["note"].startswith("Checked")
         after = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
@@ -65,7 +69,7 @@ async def test_only_the_case_lead_can_review(db_session, app_instance):
     await db_session.commit()
     async with Keep(client):
         status = await run_investigation(client, token, case)
-        body = {"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"]}
+        body = review_body(status)
         for t in (tok_inv, tok_view):
             assert (await client.post(REVIEW.format(cid=case.id), json=body, headers=bearer(t))).status_code in (403, 404)
         assert (await client.post(REVIEW.format(cid=case.id), json=body, headers=bearer(tok_out))).status_code in (403, 404)   # not assigned at all
@@ -79,10 +83,11 @@ async def test_review_must_name_the_fingerprint_the_reviewer_saw(db_session, app
     async with Keep(client):
         status = await run_investigation(client, token, case)
         wrong = "0" * 64
-        assert (await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": wrong}, headers=bearer(token))).status_code == 409
-        for bad in ({"decision": "maybe", "evidence_fingerprint": status["evidence_fingerprint"]}, {"decision": "approved", "evidence_fingerprint": "short"},
-                    {"decision": "approved"}, {"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "note": "x" * 501},
-                    {"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "extra": 1}):
+        assert (await client.post(REVIEW.format(cid=case.id), json={**review_body(status), "evidence_fingerprint": wrong}, headers=bearer(token))).status_code == 409
+        good = review_body(status)
+        for bad in ({**good, "decision": "maybe"}, {**good, "evidence_fingerprint": "short"}, {**good, "investigation_id": "not-a-uuid"},
+                    {k: v for k, v in good.items() if k != "evidence_fingerprint"}, {k: v for k, v in good.items() if k != "investigation_id"},
+                    {**good, "note": "x" * 501}, {**good, "extra": 1}):
             assert (await client.post(REVIEW.format(cid=case.id), json=bad, headers=bearer(token))).status_code == 422
         assert (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()["review"]["state"] == "not_reviewed"
 
@@ -91,7 +96,7 @@ async def test_review_must_name_the_fingerprint_the_reviewer_saw(db_session, app
 async def test_review_without_an_investigation_is_refused(db_session, app_instance):
     client, token, _lead, case = await setup(db_session, app_instance, [], prefix="rvD")
     async with Keep(client):
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": "a" * 64}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": "a" * 64, "investigation_id": str(uuid.uuid4())}, headers=bearer(token))
         assert r.status_code == 404
 
 
@@ -100,14 +105,14 @@ async def test_review_goes_stale_when_evidence_changes_and_cannot_be_given_to_th
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvE")
     async with Keep(client):
         status = await run_investigation(client, token, case)
-        fp = status["evidence_fingerprint"]
-        assert (await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))).status_code == 200
+        body = review_body(status)
+        assert (await client.post(REVIEW.format(cid=case.id), json=body, headers=bearer(token))).status_code == 200
         extra = {"source_type": "generic_siem", "rule_id": "R-EXTRA-REVIEW", "rule_name": "extra record", "severity": "low", "timestamp": "2026-11-07T09:30:00Z", "host": "x", "user": "y"}
         await ingest(client, [extra])
         await link_all_events(db_session, case, lead)
         after = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
         assert after["stale_evidence"] is True and after["review"]["state"] == "stale"
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json=body, headers=bearer(token))
         assert r.status_code == 409                                                                                          # the evidence moved on
 
 
@@ -116,11 +121,10 @@ async def test_reviews_are_append_only_audit_rows_the_latest_wins_and_the_note_i
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvF")
     async with Keep(client):
         status = await run_investigation(client, token, case)
-        fp = status["evidence_fingerprint"]
-        first = await client.post(REVIEW.format(cid=case.id), json={"decision": "rejected", "evidence_fingerprint": fp, "note": "ok\x07bell\x00nul <b>markup</b>"}, headers=bearer(token))
+        first = await client.post(REVIEW.format(cid=case.id), json={**review_body(status, "rejected"), "note": "ok\x07bell\x00nul <b>markup</b>"}, headers=bearer(token))
         assert first.status_code == 200 and first.json()["state"] == "rejected"
         assert "\x07" not in first.json()["note"] and "\x00" not in first.json()["note"]
-        second = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))
+        second = await client.post(REVIEW.format(cid=case.id), json=review_body(status), headers=bearer(token))
         assert second.status_code == 200 and second.json()["state"] == "approved"
         rows = (await db_session.execute(select(CaseAuditEventModel).where(CaseAuditEventModel.case_id == case.id, CaseAuditEventModel.action == "case_multisource_review"))).scalars().all()
         assert len(rows) == 2                                                                                                # both kept, none edited
@@ -128,3 +132,24 @@ async def test_reviews_are_append_only_audit_rows_the_latest_wins_and_the_note_i
         # the investigation itself is untouched by a review
         inv_rows = (await db_session.execute(select(CaseAuditEventModel).where(CaseAuditEventModel.case_id == case.id, CaseAuditEventModel.action == "case_multisource_investigation"))).scalars().all()
         assert len(inv_rows) == 1
+
+
+@pytest.mark.anyio
+async def test_review_cannot_attach_to_a_newer_run_the_reviewer_did_not_see(db_session, app_instance):
+    client, token, _lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvG")
+    async with Keep(client):
+        seen = await run_investigation(client, token, case)
+        forced = await client.post(START.format(cid=case.id), json={"force": True}, headers=bearer(token))
+        assert forced.status_code == 201 and forced.json()["evidence_fingerprint"] == seen["evidence_fingerprint"]
+        newer = forced.json()["investigation_id"]
+        assert newer != seen["investigation_id"]
+        old = await client.post(REVIEW.format(cid=case.id), json=review_body(seen), headers=bearer(token))
+        assert old.status_code == 409, old.text
+        made_up = await client.post(REVIEW.format(cid=case.id), json={**review_body(seen), "investigation_id": str(uuid.uuid4())}, headers=bearer(token))
+        assert made_up.status_code == 409
+        current = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
+        assert current["investigation_id"] == newer and current["review"]["state"] == "not_reviewed"
+        assert (await client.get(f"/api/v1/cases/{case.id}/investigations/multisource/export", headers=bearer(token))).status_code == 409
+        assert (await client.post(REVIEW.format(cid=case.id), json=review_body(current), headers=bearer(token))).status_code == 200
+        rows = (await db_session.execute(select(CaseAuditEventModel).where(CaseAuditEventModel.case_id == case.id, CaseAuditEventModel.action == "case_multisource_review"))).scalars().all()
+        assert [r.details["investigation_audit_id"] for r in rows] == [newer]

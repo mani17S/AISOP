@@ -431,12 +431,12 @@ async def test_gate_failure_fails_closed_through_the_api(db_session, app_instanc
 
 
 @pytest.mark.anyio
-async def test_use_llm_without_a_synthesis_role_is_forbidden_but_deterministic_is_allowed(db_session, app_instance):
+async def test_an_ingest_account_gets_no_case_access_even_with_a_lead_assignment(db_session, app_instance):
     provider = ScriptedProvider()
     client, token, _lead, case = await setup(db_session, app_instance, intrusion_chain(), provider=provider, prefix="role", role="ingest")
     async with Keep(client):
-        assert (await client.post(START.format(cid=case.id), json={"use_llm": True}, headers=bearer(token))).status_code == 403
-        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 201
+        for body in ({"use_llm": True}, {}):
+            assert (await client.post(START.format(cid=case.id), json=body, headers=bearer(token))).status_code == 404
     assert provider.calls == 0
 
 

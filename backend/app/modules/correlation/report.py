@@ -91,7 +91,7 @@ def render_incident_report(result: "WorkflowResult", a: "IncidentAnalysis") -> s
     add(f"# Incident {str(inc.incident_id)[:8]}: {inc.severity.upper()} severity"
         f"{' (escalated: 3+ kill-chain stages)' if inc.escalated else ''}")
     add("")
-    add(f"{len(a.events)} event(s) from {len(sources)} source(s) ({', '.join(sources)}); "
+    add(f"{len(a.events)} event(s) from {len(sources)} source(s) ({_cell(', '.join(sources))}); "
         f"hosts: {_cell(', '.join(inc.hosts))}; users: {_cell(', '.join(inc.users))}; "
         f"{inc.first_seen.isoformat()} to {inc.last_seen.isoformat()}.")
     add("")
@@ -219,7 +219,7 @@ def render_incident_report(result: "WorkflowResult", a: "IncidentAnalysis") -> s
         add(f"> {CLAIMS_VALIDATED_DEFINITION}")
         add(f"> {MODEL_REPORTED_CONFIDENCE_DEFINITION}")
         add("")
-        add(out.investigation_summary)
+        add(_cell(out.investigation_summary))
         add("")
         if out.claims:
             add("| Claim | Category | Grounding | Model-reported confidence | Supporting events |")
@@ -242,7 +242,7 @@ def render_incident_report(result: "WorkflowResult", a: "IncidentAnalysis") -> s
     add("| Source | Events | Distinct raw records |")
     add("|---|---|---|")
     for s in sources:
-        add(f"| {s} | {sum(1 for e in a.events if e.source_type == s)} | {len(by_source[s])} |")
+        add(f"| {_cell(s)} | {sum(1 for e in a.events if e.source_type == s)} | {len(by_source[s])} |")
     add("")
     add(f"- Context SHA-256: `{a.context.reproducibility.context_sha256}`")
     add(f"- Sufficiency assessment SHA-256: `{assessment.assessment_sha256}`")

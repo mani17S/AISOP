@@ -79,6 +79,8 @@ def validate_local_model_override(model_name: str | None, default_model: str) ->
             f"Invalid model override: {model_name!r}. "
             "Model overrides must be approved local model identifiers, not remote endpoints or URLs."
         )
+    if cleaned not in APPROVED_LOCAL_MODELS and cleaned != default_model:
+        raise ValueError(f"Invalid model override: {model_name!r}. Only approved models or the configured model are allowed.")
 
     return cleaned
 

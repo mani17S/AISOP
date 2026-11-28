@@ -32,6 +32,7 @@ from app.modules.ai.reporting.synthesizer import (
     DeterministicReportSynthesizer,
     verify_context_binding,
 )
+from app.modules.correlation.models import MitreMapping
 from app.schemas.investigation import (
     BudgetMetrics,
     ClaimCategory,
@@ -188,6 +189,12 @@ def _make_sample_validation_result(
     )
 
 
+def _rule(tactics: tuple[str, ...], event_uuid: uuid.UUID) -> MitreMapping:
+    """A deterministic rule match over the given event (severity is derived from these, never from model hypotheses)."""
+    return MitreMapping(technique_id="T1485", technique_name="Test technique", tactics=tactics, rule_id=f"TEST-RULE-{tactics[0].upper()}",
+                        evidence_keys=(event_uuid,), independent_evidence_count=1, vendor_asserted=False, limitation="test rule")
+
+
 # ── TEST CASES ───────────────────────────────────────────────────────────────
 
 def test_all_three_report_views_generation():
@@ -198,7 +205,7 @@ def test_all_three_report_views_generation():
     val_res = _make_sample_validation_result(inv_id, ev_uuid, ctx.reproducibility.context_sha256)
 
     synthesizer = DeterministicReportSynthesizer()
-    bundle = synthesizer.synthesize_bundle(val_res, ctx)
+    bundle = synthesizer.synthesize_bundle(val_res, ctx, rule_mappings=[_rule(("execution",), val_res.output.mitre_attack_hypotheses[0].supporting_event_uuids[0])])
 
     assert isinstance(bundle, InvestigationReportBundle)
     assert bundle.investigation_id == inv_id
@@ -348,7 +355,7 @@ def test_severity_safeguards_and_insufficient_evidence():
         ctx.reproducibility.context_sha256,
         hypotheses=hyp_critical,
     )
-    bundle_crit = synthesizer.synthesize_bundle(val_res_crit, ctx)
+    bundle_crit = synthesizer.synthesize_bundle(val_res_crit, ctx, rule_mappings=[_rule(("exfiltration",), val_res_crit.output.mitre_attack_hypotheses[0].supporting_event_uuids[0])])
     assert bundle_crit.executive_brief.incident_severity == IncidentSeverityTier.CRITICAL
 
 
@@ -649,7 +656,7 @@ def test_sec_audit_001_blocked_or_denied_action_reports_medium():
         hypotheses=[hyp],
     )
     synthesizer = DeterministicReportSynthesizer()
-    bundle = synthesizer.synthesize_bundle(val_res, ctx)
+    bundle = synthesizer.synthesize_bundle(val_res, ctx, rule_mappings=[_rule(("exfiltration",), val_res.output.mitre_attack_hypotheses[0].supporting_event_uuids[0])])
     assert bundle.executive_brief.incident_severity == IncidentSeverityTier.MEDIUM
     assert "blocked or denied" in bundle.executive_brief.severity_justification.lower()
 
@@ -689,7 +696,7 @@ def test_sec_audit_001_successful_action_with_valid_structured_evidence():
         hypotheses=[hyp],
     )
     synthesizer = DeterministicReportSynthesizer()
-    bundle = synthesizer.synthesize_bundle(val_res, ctx)
+    bundle = synthesizer.synthesize_bundle(val_res, ctx, rule_mappings=[_rule(("impact",), val_res.output.mitre_attack_hypotheses[0].supporting_event_uuids[0])])
     assert bundle.executive_brief.incident_severity == IncidentSeverityTier.CRITICAL
     assert "Critical" in bundle.executive_brief.severity_justification
 
@@ -831,7 +838,7 @@ def test_sec_audit_001_missing_or_unknown_outcome_fields_returns_inconclusive():
         hypotheses=[hyp],
     )
     synthesizer = DeterministicReportSynthesizer()
-    bundle = synthesizer.synthesize_bundle(val_res, ctx)
+    bundle = synthesizer.synthesize_bundle(val_res, ctx, rule_mappings=[_rule(("execution",), val_res.output.mitre_attack_hypotheses[0].supporting_event_uuids[0])])
     assert bundle.executive_brief.incident_severity == IncidentSeverityTier.INCONCLUSIVE
     assert "unknown or unavailable" in bundle.executive_brief.severity_justification.lower()
 
@@ -1077,3 +1084,67 @@ def test_report_terminology_claims_validated_and_model_reported_confidence():
     assert "not independently measured evidence strength" in MODEL_REPORTED_CONFIDENCE_DEFINITION
     # Machine-readable fields are unchanged.
     assert 0.0 <= bundle.provenance.overall_grounding_score <= 1.0
+
+
+# ── SEVERITY COMES FROM RULE MATCHES, NOT FROM MODEL-ASSERTED TACTICS ─────────
+
+def _benign_context_and_result(hypotheses):
+    inv_id, ev_uuid = uuid.uuid4(), uuid.uuid4()
+    ctx = _make_sample_context(inv_id, ev_uuid)
+    benign = ctx.events[0].model_copy(update={"action": "query", "outcome": "success", "severity": "informational"})
+    ctx = ctx.model_copy(update={"events": [benign]})
+    ctx = ctx.model_copy(update={"reproducibility": ctx.reproducibility.model_copy(update={"context_sha256": compute_context_sha256(ctx)})})
+    hyps = [MitreAttackHypothesis(technique_id="T1485", technique_name="Data Destruction", tactics=["Impact"],
+                                  supporting_event_uuids=[ev_uuid], confidence=0.95, reasoning="model assertion")] if hypotheses else []
+    return ctx, ev_uuid, _make_sample_validation_result(inv_id, ev_uuid, ctx.reproducibility.context_sha256, hypotheses=hyps)
+
+
+def test_model_asserted_impact_alone_does_not_raise_severity():
+    ctx, _ev, result = _benign_context_and_result(hypotheses=True)
+    brief = DeterministicReportSynthesizer().synthesize_bundle(result, ctx).executive_brief
+    assert brief.incident_severity == IncidentSeverityTier.INCONCLUSIVE
+    assert "no detection rule confirms" in brief.severity_justification
+    assert "T1485" in brief.severity_justification
+    assert any(g.startswith("AI_HYPOTHESIS_UNCONFIRMED") for g in brief.uncertainties_and_limitations)
+
+
+def test_a_rule_match_raises_severity_and_is_named():
+    ctx, ev_uuid, result = _benign_context_and_result(hypotheses=False)
+    brief = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[_rule(("impact",), ev_uuid)]).executive_brief
+    assert brief.incident_severity == IncidentSeverityTier.CRITICAL
+    assert "TEST-RULE-IMPACT" in brief.severity_justification
+
+
+def test_a_rule_match_on_an_event_outside_the_context_does_not_raise_severity():
+    ctx, _ev, result = _benign_context_and_result(hypotheses=False)
+    brief = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[_rule(("impact",), uuid.uuid4())]).executive_brief
+    assert brief.incident_severity == IncidentSeverityTier.INFORMATIONAL
+
+
+@pytest.mark.parametrize("tactics, outcome", [(("credential-access",), "failure"), (("command-and-control",), "success")])
+def test_a_rule_match_that_sets_no_tier_still_prevents_a_benign_conclusion(tactics, outcome):
+    ctx, ev_uuid, result = _benign_context_and_result(hypotheses=False)
+    ctx = ctx.model_copy(update={"events": [ctx.events[0].model_copy(update={"outcome": outcome})]})
+    ctx = ctx.model_copy(update={"reproducibility": ctx.reproducibility.model_copy(update={"context_sha256": compute_context_sha256(ctx)})})
+    result = result.model_copy(update={"context_sha256": ctx.reproducibility.context_sha256})
+    brief = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[_rule(tactics, ev_uuid)]).executive_brief
+    assert brief.incident_severity == IncidentSeverityTier.INCONCLUSIVE
+    assert "TEST-RULE" in brief.severity_justification
+
+
+@pytest.mark.parametrize("decision,is_valid,matched,expected", [
+    (GuardrailDecision.REMEDIATED, True, True, IncidentSeverityTier.HIGH),
+    (GuardrailDecision.REMEDIATED, True, False, IncidentSeverityTier.INCONCLUSIVE),
+    (GuardrailDecision.REJECT_TO_FALLBACK, False, True, IncidentSeverityTier.INCONCLUSIVE),
+])
+def test_ungrounded_answer_does_not_cancel_rule_matches_but_a_rejected_one_does(decision, is_valid, matched, expected):
+    inv_id, ev_uuid = uuid.uuid4(), uuid.uuid4()
+    ctx = _make_sample_context(inv_id, ev_uuid)
+    result = _make_sample_validation_result(
+        inv_id, ev_uuid, ctx.reproducibility.context_sha256,
+        decision=decision, is_valid=is_valid, grounding_score=0.0, claims=[],
+    )
+    rules = [_rule(("execution",), ev_uuid)] if matched else []
+    bundle = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=rules)
+    assert bundle.is_fallback_active is True
+    assert bundle.executive_brief.incident_severity == expected

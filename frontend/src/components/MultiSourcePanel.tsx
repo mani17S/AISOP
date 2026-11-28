@@ -704,7 +704,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         />
       )}
       {aiResult && <AiResultSection data={aiResult} />}
-      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} caseClosed={caseClosed} canReview={canCloseCase()} />}
+      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} investigationId={result.investigation_id} caseClosed={caseClosed} canReview={canCloseCase()} />}
       {result && (
         <section aria-label={result.use_llm ? 'Stored investigation' : 'Deterministic analysis'}>
           <h3>{result.use_llm ? 'Stored investigation (includes an AI-assisted analysis)' : 'Deterministic analysis'}</h3>
@@ -730,10 +730,11 @@ export const reviewText = (r: MultiSourceReview | null): string => {
 export const ReviewStep: React.FC<{
   caseId: string;
   fingerprint: string;
+  investigationId: string;
   caseClosed?: boolean;
   canReview: boolean;
   initialReview?: MultiSourceReview | null;
-}> = ({ caseId, fingerprint, caseClosed, canReview, initialReview }) => {
+}> = ({ caseId, fingerprint, investigationId, caseClosed, canReview, initialReview }) => {
   const [review, setReview] = useState<MultiSourceReview | null>(initialReview ?? null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -746,7 +747,7 @@ export const ReviewStep: React.FC<{
       .then((s) => { if (live) setReview(s.review ?? null); })
       .catch(() => { if (live) setReview(null); });
     return () => { live = false; };
-  }, [caseId, fingerprint, initialReview]);
+  }, [caseId, fingerprint, investigationId, initialReview]);
 
   const download = async () => {
     setBusy(true);
@@ -772,7 +773,7 @@ export const ReviewStep: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      setReview(await api.reviewMultiSourceInvestigation(caseId, { decision, evidence_fingerprint: fingerprint, note: note.trim() || undefined }));
+      setReview(await api.reviewMultiSourceInvestigation(caseId, { decision, evidence_fingerprint: fingerprint, investigation_id: investigationId, note: note.trim() || undefined }));
       setNote('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The review could not be recorded.');

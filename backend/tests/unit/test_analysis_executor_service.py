@@ -65,7 +65,7 @@ def _spy_run_deterministic(monkeypatch) -> list[int]:
 
 
 def _without_time(payload: dict) -> dict:
-    return {k: v for k, v in payload.items() if k != "created_at"}
+    return {k: v for k, v in payload.items() if k not in ("created_at", "investigation_id")}
 
 
 # ── (b) the same case with the setting 0 and 1 ───────────────────────────────
@@ -94,7 +94,7 @@ async def test_stored_result_status_review_and_export_are_the_same_with_workers_
         # review and export behave as for any stored result: refused until approved, then released
         fp = on.json()["evidence_fingerprint"]
         assert (await client.get(EXPORT.format(cid=case.id), headers=bearer(token))).status_code == 409
-        review = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp}, headers=bearer(token))
+        review = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": fp, "investigation_id": on.json()["investigation_id"]}, headers=bearer(token))
         assert review.status_code == 200 and review.json()["state"] == "approved"
         export = await client.get(EXPORT.format(cid=case.id), headers=bearer(token))
         assert export.status_code == 200

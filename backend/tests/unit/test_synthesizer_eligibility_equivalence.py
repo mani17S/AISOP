@@ -10,6 +10,8 @@ IMPORTANT, read before changing anything here:
   not a statement of intended policy. It deliberately pins current behaviour (including behaviour owner decisions O3/O4/O9 may
   later change). A future, owner-approved policy change must regenerate it knowingly; it must never be edited to make a failing
   refactor pass.
+* Regenerated 2026-11-28 for an owner-approved policy change: model-asserted tactics no longer set a severity tier. Compared with
+  the previous record, only severity, its justification, business risk, gaps and the Markdown that shows them differ.
 * The invariant tests (second half) assert only properties that are already owner-stated or already implemented and approved.
   They do not assert any target severity value and do not decide O3, O4, O9 or the tactic risk table.
 """

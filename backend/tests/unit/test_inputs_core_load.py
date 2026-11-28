@@ -200,7 +200,7 @@ class _Actor:
 
 
 def comparable(payload):
-    drop = {"created_at", "investigation_audit_id", "id", "audit_id"}
+    drop = {"created_at", "investigation_audit_id", "investigation_id", "id", "audit_id"}
     return {k: v for k, v in payload.items() if k not in drop}
 
 
@@ -293,7 +293,7 @@ async def test_start_never_calls_load_rows_and_the_checks_use_the_light_pairs(db
         status = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
         assert counts == {"rows": 0, "inputs": 0, "light": 1}           # get_section
         reset()
-        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"]}, headers=bearer(token))
+        r = await client.post(REVIEW.format(cid=case.id), json={"decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "investigation_id": status["investigation_id"]}, headers=bearer(token))
         assert r.status_code == 200 and counts == {"rows": 0, "inputs": 0, "light": 1}                               # review
         reset()
         assert (await client.get(EXPORT.format(cid=case.id), headers=bearer(token))).status_code == 200

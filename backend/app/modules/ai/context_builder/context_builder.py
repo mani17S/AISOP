@@ -513,14 +513,24 @@ def prune_to_evidence_budget(
         ),
     )
 
-    remaining_optional: list[ContextEventItem] = list(prunable_events)
-    while remaining_optional and current_chars > max_chars:
-        removed_event = remaining_optional.pop(0)
-        omitted_event_ids.append(removed_event.event_uuid)
-        current_events = sorted(mandatory_events + remaining_optional, key=lambda e: (e.timestamp_utc, str(e.event_uuid)))
+    # Dropping more events never makes the payload larger, so the smallest number to drop is found by bisection instead of
+    # re-measuring after every single event (which is quadratic in the number of events).
+    def _without_first(count: int) -> tuple[list[ContextEventItem], list[ContextEntityItem], int]:
+        events = sorted(mandatory_events + prunable_events[count:], key=lambda e: (e.timestamp_utc, str(e.event_uuid)))
         # Tier 6: Recalculate surviving entities across retained events
-        current_entities = aggregate_context_entities(current_events, all_entities)
-        _, current_chars = measure_evidence_payload(current_events, current_entities, current_ti, current_kc)
+        entities = aggregate_context_entities(events, all_entities)
+        return events, entities, measure_evidence_payload(events, entities, current_ti, current_kc)[1]
+
+    if prunable_events:
+        low, high = 1, len(prunable_events)
+        while low < high:
+            middle = (low + high) // 2
+            if _without_first(middle)[2] <= max_chars:
+                high = middle
+            else:
+                low = middle + 1
+        omitted_event_ids = [e.event_uuid for e in prunable_events[:low]]
+        current_events, current_entities, current_chars = _without_first(low)
 
     if current_chars <= max_chars:
         return current_events, current_entities, current_ti, current_kc, omitted_event_ids

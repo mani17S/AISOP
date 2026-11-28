@@ -27,6 +27,7 @@ import re
 from typing import Any, Optional, Sequence
 import uuid
 
+from app.modules.correlation.models import MitreMapping
 from app.schemas.report_terminology import (
     CLAIMS_VALIDATED_DEFINITION,
     MODEL_REPORTED_CONFIDENCE_DEFINITION,
@@ -57,6 +58,14 @@ from app.schemas.report import (
 
 
 # ── REGEX PATTERNS FOR EXTRACTION AND DEFENSE ─────────────────────────────────
+
+# Any link or image that is left can load or open something outside the report, so its syntax is broken apart.
+_LINK_SYNTAX_RE = re.compile(r"\]\((?!#blocked-unsafe-link)")
+
+
+def _break_links(text: str) -> str:
+    return _LINK_SYNTAX_RE.sub("] (", text).replace("![", "! [")
+
 
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _SHA256_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
@@ -177,7 +186,7 @@ def _sanitize_table_cell(text: str) -> str:
     """
     if not text:
         return "—"
-    cleaned = _UNSAFE_LINK_TARGET_RE.sub(r"[\1](#blocked-unsafe-link)", text)
+    cleaned = _break_links(_UNSAFE_LINK_TARGET_RE.sub(r"[\1](#blocked-unsafe-link)", text))
     cleaned = html.escape(cleaned, quote=True)
     cleaned = cleaned.replace("|", r"\|")
     cleaned = cleaned.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
@@ -209,13 +218,15 @@ def _neutralize_markdown_structural_hijacking(text: str) -> str:
             neutralized_lines.append(line)
     neutralized_text = "\n".join(neutralized_lines)
     # 3. Standard HTML escaping of raw tags and markup
-    return html.escape(neutralized_text, quote=False)
+    return html.escape(_break_links(neutralized_text), quote=False)
 
 
 def _sanitize_inline_code(text: str) -> str:
     """Format string inside inline backticks, safely handling internal backticks."""
     if not text:
         return "`—`"
+    # A line break would end the code span and a bare pipe would split a table cell.
+    text = " ".join(text.splitlines()).replace("|", "\\|")
     max_run = 0
     current_run = 0
     for ch in text:
@@ -390,10 +401,14 @@ class DeterministicReportSynthesizer:
         events: Optional[Sequence[ContextEventItem]] = None,
         override_timestamp: Optional[datetime] = None,
         is_server_verified: Optional[bool] = None,
+        rule_mappings: Sequence[MitreMapping] = (),
     ) -> InvestigationReportBundle:
         """
         Synthesize the full report bundle (Executive Brief, Technical IR Report, Detection Eng Report)
         along with byte-deterministic Markdown representations.
+
+        ``rule_mappings`` are deterministic ATT&CK rule matches over the same stored evidence. Only they can raise severity; the
+        model's own ATT&CK hypotheses are shown in the report but never set a tier.
         """
         if is_server_verified is None:
             effective_verified = (context is not None) or bool(events)
@@ -621,6 +636,8 @@ class DeterministicReportSynthesizer:
                 verified_events=source_events,
                 is_detached=is_detached,
                 gaps_list=gaps_list,
+                rule_mappings=rule_mappings,
+                is_rejected=validation_result.decision == GuardrailDecision.REJECT_TO_FALLBACK or not validation_result.is_valid,
             )
             business_risk = self._determine_business_risk(incident_severity)
 
@@ -755,13 +772,16 @@ class DeterministicReportSynthesizer:
         verified_events: Sequence[ContextEventItem] = (),
         is_detached: bool = False,
         gaps_list: Optional[list[str]] = None,
+        rule_mappings: Sequence[MitreMapping] = (),
+        is_rejected: bool = True,
     ) -> tuple[IncidentSeverityTier, str]:
         """
         Evaluate incident severity using evidence-grounded deterministic rules.
 
         Invariants:
         1. Substring claim text matching is prohibited (SEC-AUDIT-001).
-        2. LLM-generated MITRE tactics alone cannot elevate severity without verified events.
+        2. Only deterministic rule matches over verified events elevate severity. Model-asserted tactics and confidence never do;
+           an unconfirmed model hypothesis only prevents a benign (informational) conclusion.
         3. Event citations must exist in verified_events.
         4. Structured event outcomes (outcome, action) distinguish successful from blocked/failed.
         5. Detached mode and truncated context always resolve to INCONCLUSIVE (SEC-AUDIT-002).
@@ -779,11 +799,13 @@ class DeterministicReportSynthesizer:
                 "Inconclusive incident severity: Telemetry context is unavailable in detached-format mode; baseline activity and adversary outcomes cannot be evaluated without verified evidence.",
             )
 
-        if is_fallback:
-            return (
-                IncidentSeverityTier.INCONCLUSIVE,
-                "Inconclusive incident severity: Analysis rejected by safety guardrails or failed factual grounding; deterministic fallback active.",
-            )
+        fallback_result = (
+            IncidentSeverityTier.INCONCLUSIVE,
+            "Inconclusive incident severity: Analysis rejected by safety guardrails or failed factual grounding; deterministic fallback active.",
+        )
+        # A rejected analysis stays inconclusive. An answer that was only ungrounded does not cancel deterministic rule matches.
+        if is_fallback and (is_rejected or not rule_mappings):
+            return fallback_result
 
         # Check for truncated context before evaluating severity
         is_truncated = False
@@ -833,9 +855,11 @@ class DeterministicReportSynthesizer:
         if root_id and root_id in events_by_id:
             all_material_event_uuids.add(root_id)
 
-        high_impact_tactics = {"Impact", "Exfiltration", "Lateral Movement", "Credential Access"}
-        execution_tactics = {"Execution", "Defense Evasion", "Privilege Escalation", "Persistence"}
-        recon_tactics = {"Reconnaissance", "Discovery", "Initial Access"}
+        high_impact_tactics = {"impact", "exfiltration", "lateral-movement", "credential-access"}
+        execution_tactics = {"execution", "defense-evasion", "privilege-escalation", "persistence"}
+        recon_tactics = {"reconnaissance", "discovery", "initial-access"}
+        matched_rules: dict[str, str] = {}  # rule id -> technique id, for rules that matched events in this context
+        rule_event_uuids: set[uuid.UUID] = set()
 
         has_successful_high_impact = False
         has_blocked_high_impact = False
@@ -852,21 +876,16 @@ class DeterministicReportSynthesizer:
         has_unknown_recon = False
         recon_has_provenance_gap = False
 
-        for hyp in validation_result.output.mitre_attack_hypotheses:
-            if hyp.confidence < 0.40:
-                continue
-            if _is_obsolete_taxonomy(hyp):
-                continue  # a revoked/deprecated id is not an accepted mapping (formerly enforced by zeroed confidence)
-
-            # Only cite valid events present in the verified context
-            valid_events = [events_by_id[u] for u in hyp.supporting_event_uuids if u in events_by_id]
+        for match in rule_mappings:
+            valid_events = [events_by_id[u] for u in match.evidence_keys if u in events_by_id]
             if not valid_events:
-                # Unverified / ungrounded hypothesis -> cannot elevate severity
                 continue
+            matched_rules[match.rule_id] = match.technique_id
+            rule_event_uuids.update(e.event_uuid for e in valid_events)
 
-            is_high_impact = any(t in high_impact_tactics for t in hyp.tactics) and hyp.confidence >= 0.60
-            is_exec = any(t in execution_tactics for t in hyp.tactics) and hyp.confidence >= 0.50
-            is_recon = any(t in recon_tactics for t in hyp.tactics) and hyp.confidence >= 0.40
+            is_high_impact = any(t in high_impact_tactics for t in match.tactics)
+            is_exec = any(t in execution_tactics for t in match.tactics)
+            is_recon = any(t in recon_tactics for t in match.tactics)
 
             for ev in valid_events:
                 outcome_str = (ev.outcome or "").strip().lower()
@@ -907,15 +926,19 @@ class DeterministicReportSynthesizer:
                     elif ev_unknown:
                         has_unknown_recon = True
 
+        if is_fallback and not matched_rules:
+            return fallback_result
+
         # Uncited unknown-outcome events in scope are treated as indeterminate
         has_indeterminate_unknown = any(
             (e.outcome or "").strip().lower() in _UNKNOWN_OUTCOMES
             for e in verified_events
-            if e.event_uuid not in all_material_event_uuids
+            if e.event_uuid not in all_material_event_uuids | rule_event_uuids
         )
+        rules_text = ", ".join(f"{rule} ({technique})" for rule, technique in sorted(matched_rules.items()))
 
         def _apply_hostile_disclosures(base_justification: str, has_gap: bool) -> str:
-            j = base_justification
+            j = f"{base_justification} Matched rules: {rules_text}."
             if has_gap:
                 j += " [PROVENANCE_LIMITATION: Hostile finding is supported by telemetry events lacking cryptographic raw-evidence hashes; raw source integrity unverified.]"
                 _add_gap("PROVENANCE_LIMITATION: Hostile finding is supported by telemetry events lacking cryptographic raw-evidence hashes; raw source integrity unverified.")
@@ -925,14 +948,16 @@ class DeterministicReportSynthesizer:
             if has_root_fallback:
                 j += " [ROOT_SELECTION_LIMITATION: Caller-specified root anchor was absent and replaced by fallback; primary alert pivot remains unverified.]"
                 _add_gap("ROOT_SELECTION_LIMITATION: Caller-specified root anchor was absent and replaced by fallback; primary alert pivot remains unverified.")
+            if is_fallback:
+                j += " [AI_ANALYSIS_NOT_GROUNDED: The AI analysis failed factual grounding and played no part in this severity.]"
             if not confirmed_claims:
-                j += " [EPISTEMIC_NOTE: Severity established via validated MITRE telemetry correlation despite zero confirmed factual claim statements.]"
+                j += " [EPISTEMIC_NOTE: Severity established by detection rules over verified telemetry despite zero confirmed factual claim statements.]"
             return j
 
         # 1. Critical: Validated structured telemetry confirms successful high-impact adversary action
         if has_successful_high_impact:
             justification = _apply_hostile_disclosures(
-                "Critical incident severity: Validated structured telemetry confirms successful adversary activity associated with high-impact tactics (lateral movement, credential access, exfiltration, or impact).",
+                "Critical incident severity: Detection rules matched successful activity associated with high-impact tactics (lateral movement, credential access, exfiltration, or impact).",
                 high_impact_has_provenance_gap,
             )
             if gaps_list is not None:
@@ -942,7 +967,7 @@ class DeterministicReportSynthesizer:
         # 2. High: Validated structured telemetry confirms successful hostile execution or defense evasion
         if has_successful_execution:
             justification = _apply_hostile_disclosures(
-                "High incident severity: Validated structured telemetry confirms successful hostile execution, privilege escalation, or defense evasion on target endpoint.",
+                "High incident severity: Detection rules matched successful execution, privilege escalation, persistence, or defense evasion activity.",
                 execution_has_provenance_gap,
             )
             if has_unknown_high_impact:
@@ -996,8 +1021,30 @@ class DeterministicReportSynthesizer:
                 gaps_list.sort()
             return (IncidentSeverityTier.LOW, justification)
 
+        # A matched rule or a model suggestion that sets no tier still rules out a benign conclusion.
+        if matched_rules:
+            return (
+                IncidentSeverityTier.INCONCLUSIVE,
+                "Inconclusive incident severity: Detection rules matched, but their tactics and recorded outcomes do not establish a "
+                f"severity tier. Matched rules: {rules_text}.",
+            )
+        suggested = ", ".join(sorted({
+            h.technique_id for h in validation_result.output.mitre_attack_hypotheses
+            if _is_material_hypothesis(h) and any(u in events_by_id for u in h.supporting_event_uuids)
+        }))
+        if suggested:
+            _add_gap(f"AI_HYPOTHESIS_UNCONFIRMED: The AI analysis suggests {suggested}, which no detection rule confirms; "
+                     "analyst review is required.")
+            if gaps_list is not None:
+                gaps_list.sort()
+            return (
+                IncidentSeverityTier.INCONCLUSIVE,
+                f"Inconclusive incident severity: The AI analysis suggests {suggested}, but no detection rule confirms it. "
+                "An AI suggestion alone does not set severity.",
+            )
+
         # ── 8. NON-HOSTILE BASELINE & ANTI-BENIGN AXIOM EVALUATION ────────────
-        # Reached ONLY when zero hostile tactics succeeded, blocked, or were unknown.
+        # Reached ONLY when no detection rule matched and the model suggested no technique over verified events.
 
         # Rule 8a: Non-hostile activity requires at least one verified claim
         if not confirmed_claims:
@@ -1149,7 +1196,7 @@ class DeterministicReportSynthesizer:
             lines.extend(_unverified_caution_lines(report.is_inconclusive_or_fallback))
         elif report.is_inconclusive_or_fallback:
             lines.append("> [!CAUTION]")
-            lines.append("> **INVESTIGATION STATUS: INCONCLUSIVE / DETERMINISTIC FALLBACK ACTIVE**")
+            lines.append("> **INVESTIGATION STATUS: AI ANALYSIS NOT ACCEPTED / DETERMINISTIC FALLBACK ACTIVE**")
             lines.append("> AI analysis was rejected by safety guardrails or failed factual grounding.")
             lines.append("> Findings below reflect deterministic fallback data only.")
             lines.append("")
@@ -1166,7 +1213,7 @@ class DeterministicReportSynthesizer:
 
         lines.append("## Assessed Severity & Justification")
         lines.append(f"**Rating:** `{report.incident_severity.value.upper()}`")
-        lines.append(report.severity_justification)
+        lines.append(_neutralize_markdown_structural_hijacking(report.severity_justification))
         lines.append("")
 
         lines.append("## Evidenced Affected Assets")
@@ -1220,7 +1267,7 @@ class DeterministicReportSynthesizer:
         lines.append(f"**Context SHA-256{sub}:** `{report.context_sha256}`  ")
         lines.append(f"**Generated (UTC){sub}:** `{report.generated_at_utc.strftime('%Y-%m-%dT%H:%M:%SZ')}`  ")
         lines.append(f"**Claims validated{sub}:** `{report.overall_grounding_score * 100:.1f}%`  ")
-        lines.append(f"**Inference Model{sub}:** `{report.model_identifier}`  ")
+        lines.append(f"**Inference Model{sub}:** {_sanitize_inline_code(report.model_identifier)}  ")
         lines.append("")
         lines.append(f"> {CLAIMS_VALIDATED_DEFINITION}")
         lines.append(f"> {MODEL_REPORTED_CONFIDENCE_DEFINITION}")
@@ -1230,7 +1277,7 @@ class DeterministicReportSynthesizer:
             lines.extend(_unverified_caution_lines(report.is_inconclusive_or_fallback))
         elif report.is_inconclusive_or_fallback:
             lines.append("> [!CAUTION]")
-            lines.append("> **INVESTIGATION STATUS: INCONCLUSIVE / DETERMINISTIC FALLBACK ACTIVE**")
+            lines.append("> **INVESTIGATION STATUS: AI ANALYSIS NOT ACCEPTED / DETERMINISTIC FALLBACK ACTIVE**")
             lines.append("> AI analysis was rejected by safety guardrails or failed factual grounding.")
             lines.append("")
 
@@ -1274,7 +1321,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Analytical Inferences & Hypotheses (Review Required)")
         if report.hypotheses_and_inferences:
             for idx, c in enumerate(report.hypotheses_and_inferences, start=1):
-                notes = f" — *Notes: {c.analyst_notes}*" if c.analyst_notes else ""
+                notes = f" — *Notes: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
                 lines.append(f"{idx}. {_neutralize_markdown_structural_hijacking(c.claim_text)}")
                 lines.append(f"   - **Status:** `{c.grounding_status}` | **Model-reported confidence:** `{c.confidence:.2f}`{notes}")
                 lines.extend(_verification_markdown_lines(c))
@@ -1285,7 +1332,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Audit: Refuted or Unsupported Claims")
         if report.unsupported_or_contradicted_claims:
             for idx, c in enumerate(report.unsupported_or_contradicted_claims, start=1):
-                notes = f" — *Reason: {c.analyst_notes}*" if c.analyst_notes else ""
+                notes = f" — *Reason: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
                 lines.append(f"{idx}. {_neutralize_markdown_structural_hijacking(c.claim_text)}")
                 lines.append(f"   - **Disposition:** `{c.grounding_status.upper()}`{notes}")
                 lines.extend(_verification_markdown_lines(c))
@@ -1301,7 +1348,7 @@ class DeterministicReportSynthesizer:
                 tactics_str = ", ".join(m["tactics"]) or "—"
                 citations_str = ", ".join(f"`{u[:8]}...`" for u in m["supporting_event_uuids"]) or "None"
                 lines.append(
-                    f"| `{m['technique_id']}` "
+                    f"| {_sanitize_inline_code(m['technique_id'])} "
                     f"| {_sanitize_table_cell(m['technique_name'] + _taxonomy_suffix(m))} "
                     f"| {_sanitize_table_cell(tactics_str)} "
                     f"| `{m['confidence']:.2f}` "
@@ -1355,7 +1402,7 @@ class DeterministicReportSynthesizer:
                 lines.append("")
         elif report.is_inconclusive_or_fallback:
             lines.append("> [!CAUTION]")
-            lines.append("> **INVESTIGATION STATUS: INCONCLUSIVE / DETERMINISTIC FALLBACK ACTIVE**")
+            lines.append("> **INVESTIGATION STATUS: AI ANALYSIS NOT ACCEPTED / DETERMINISTIC FALLBACK ACTIVE**")
             lines.append("> Threat intelligence and observables below are unverified due to fallback disposition.")
             lines.append("")
 
@@ -1384,7 +1431,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Target MITRE ATT&CK Techniques")
         if report.mitre_coverage_targets:
             for tech in report.mitre_coverage_targets:
-                lines.append(f"- `{tech}`")
+                lines.append(f"- {_sanitize_inline_code(tech)}")
         elif unverified:
             lines.append("- Withheld: report verification failed.")
         else:
@@ -1399,7 +1446,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Advisory Hunting Pseudocode")
         for code in report.candidate_hunting_pseudocode:
             lines.append("```sql")
-            lines.append(code)
+            lines.append(code.replace("```", "'''"))
             lines.append("```")
             lines.append("")
 
