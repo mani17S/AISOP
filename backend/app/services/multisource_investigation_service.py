@@ -79,6 +79,7 @@ MAX_OBSERVATIONS_LISTED = 500
 #: exhaustion. The stored-result caps keep one audit row (and the activity feed that lists it) bounded.
 MAX_EVIDENCE_PER_RUN = 1000
 MAX_EVIDENCE_PER_STRESS_TEST = 300  # every source costs one more full run
+_STRESS_SLOT = asyncio.Semaphore(1)
 MAX_STORED_INCIDENTS = 25
 MAX_REJECTED_LISTED = 200
 MAX_CONTRADICTIONS_LISTED = 200
@@ -262,7 +263,8 @@ class MultiSourceInvestigationService:
             raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit for a stress test is {MAX_EVIDENCE_PER_STRESS_TEST}.")
         records, digests, keys, _pairs = await self._load_inputs(session, case_id)
         await session.rollback()  # no connection is held while the runs are computed
-        return await asyncio.to_thread(run_stress_test, records, digests, keys)
+        async with _STRESS_SLOT:  # many full runs each: one stress test at a time, so they cannot pile up
+            return await asyncio.to_thread(run_stress_test, records, digests, keys)
 
     # ── start ───────────────────────────────────────────────────────────────
     async def start(

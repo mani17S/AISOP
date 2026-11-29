@@ -491,16 +491,22 @@ describe('Conclusion stress test', () => {
   const result = {
     baseline: { incidents: 1, verdict: 'sufficient', techniques: ['T1621', 'T9999'] },
     findings: [
-      { technique_id: 'T1621', technique_name: 'MFA Request Generation', depends_on: ['idp'] },
-      { technique_id: 'T9999', technique_name: '<img src=x>', depends_on: [] },
+      { technique_id: 'T1621', technique_name: 'MFA Request Generation', depends_on: ['idp'], lost_with_pairs: [], support: { records: 1, sources: ['idp'] } },
+      { technique_id: 'T9999', technique_name: '<img src=x>', depends_on: [], lost_with_pairs: [], support: { records: 4, sources: ['a', 'b'] } },
+      { technique_id: 'T8888', technique_name: 'Paired', depends_on: [], lost_with_pairs: [['a', 'b']], support: { records: 2, sources: ['a', 'b'] } },
     ],
-    without: [{ source: 'idp', records_removed: 6, incidents: 1, verdict: 'limited', lost: ['T1621'], gained: [] }],
+    without: [
+      { source: 'idp', records_removed: 6, incidents: 1, verdict: 'limited', change: 'lower' as const, reasons_removed: [], lost: ['T1621'], gained: [] },
+      { source: 'noisy', records_removed: 1, incidents: 2, verdict: 'sufficient', change: 'higher' as const, reasons_removed: ['X'], lost: [], gained: ['T7777'] },
+    ],
+    records_not_tested: 2,
     limitation: 'Each run removes one source.',
+    pairs: { tested: true, reason: null },
   };
 
   it('shows what each finding depends on, the verdict without each source, and the limitation', () => {
     const html = renderToStaticMarkup(<StressTest caseId="c" initialResult={result} />);
-    for (const text of ['Sufficient', 'Limited', 'T1621', 'idp', 'Survives losing any single source', 'Each run removes one source.']) {
+    for (const text of ['Sufficient', 'Limited', 'T1621', 'idp', '1 record from 1 source', '4 records from 2 sources', 'Survives losing any one or two sources', 'Only two together: a and b', 'not stronger support', '2 records (analyst notes, undated or rejected)', 'Appears: T7777', 'Each run removes one source.']) {
       assert.ok(html.includes(text), text);
     }
     assert.ok(!html.includes('<img'), 'names from evidence are escaped');

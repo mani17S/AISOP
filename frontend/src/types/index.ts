@@ -849,7 +849,15 @@ export interface SecurityOverview {
 
 export interface StressTestResult {
   baseline: { incidents: number; verdict: string | null; techniques: string[] };
-  findings: { technique_id: string; technique_name: string; depends_on: string[] }[];
-  without: { source: string; records_removed: number; incidents: number; verdict: string | null; lost: string[]; gained: string[] }[];
+  findings: {
+    technique_id: string; technique_name: string; depends_on: string[]; lost_with_pairs: string[][];
+    support: { records: number; sources: string[] };
+  }[];
+  pairs: { tested: boolean; reason: string | null };
+  without: {
+    source: string; records_removed: number; incidents: number; verdict: string | null;
+    change: 'higher' | 'same' | 'lower'; reasons_removed: string[]; lost: string[]; gained: string[];
+  }[];
+  records_not_tested: number;
   limitation: string;
 }
