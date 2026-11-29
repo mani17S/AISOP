@@ -12,6 +12,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { VerificationNote } from '../src/components/VerificationNote';
+import { StressTest } from '../src/components/StressTest';
 import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
@@ -483,5 +484,30 @@ describe('lead review (human approval record)', () => {
   it('uses no em dash and no stale wording for a loading state', () => {
     for (const r of ['not_reviewed', 'approved', 'rejected', 'stale'] as const) assert.ok(!reviewText(rev(r)).includes('—'));
     assert.strictEqual(reviewText(null), 'Loading the review state.');
+  });
+});
+
+describe('Conclusion stress test', () => {
+  const result = {
+    baseline: { incidents: 1, verdict: 'sufficient', techniques: ['T1621', 'T9999'] },
+    findings: [
+      { technique_id: 'T1621', technique_name: 'MFA Request Generation', depends_on: ['idp'] },
+      { technique_id: 'T9999', technique_name: '<img src=x>', depends_on: [] },
+    ],
+    without: [{ source: 'idp', records_removed: 6, incidents: 1, verdict: 'limited', lost: ['T1621'], gained: [] }],
+    limitation: 'Each run removes one source.',
+  };
+
+  it('shows what each finding depends on, the verdict without each source, and the limitation', () => {
+    const html = renderToStaticMarkup(<StressTest caseId="c" initialResult={result} />);
+    for (const text of ['Sufficient', 'Limited', 'T1621', 'idp', 'Survives losing any single source', 'Each run removes one source.']) {
+      assert.ok(html.includes(text), text);
+    }
+    assert.ok(!html.includes('<img'), 'names from evidence are escaped');
+  });
+
+  it('offers only the button before a run', () => {
+    const html = renderToStaticMarkup(<StressTest caseId="c" />);
+    assert.ok(html.includes('Run stress test') && !html.includes('<table'));
   });
 });

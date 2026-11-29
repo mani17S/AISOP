@@ -37,6 +37,7 @@ import {
 } from './DomainEvidencePanel';
 import { EnrichmentView, AnalystStatementView, ContradictionView, GraphView, DomainObservation } from '../types';
 import { ManagementSummary } from './ManagementSummary';
+import { StressTest } from './StressTest';
 
 const INSUFFICIENT_STYLE = {
   color: 'var(--severity-critical)',
@@ -690,6 +691,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
       {!result && loaded && !busy && !error && (
         <p role="status">No multi-source investigation has been run for this case yet. Select &quot;Start&quot; to analyse the linked evidence.</p>
       )}
+      {result && canSynthesizeReports() && <StressTest caseId={caseId} />}
       {result && canSynthesizeReports() && !caseClosed && (
         <AiExplanationStep
           caseId={caseId}

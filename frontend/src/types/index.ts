@@ -846,3 +846,10 @@ export interface SecurityOverview {
   not_recorded_since_start: number;
   notes: string[];
 }
+
+export interface StressTestResult {
+  baseline: { incidents: number; verdict: string | null; techniques: string[] };
+  findings: { technique_id: string; technique_name: string; depends_on: string[] }[];
+  without: { source: string; records_removed: number; incidents: number; verdict: string | null; lost: string[]; gained: string[] }[];
+  limitation: string;
+}

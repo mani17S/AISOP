@@ -34,7 +34,7 @@ from app.core.errors import RATE_LIMITED, build_body
 #: Endpoints that start LLM-capable or correlation-heavy work. They get a tighter per-credential bucket on top of the
 #: general one so a single key cannot queue unbounded local-model inference (API4:2023 / API6:2023).
 EXPENSIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("POST", re.compile(r"^/api/v1/cases/[^/]+/(investigations/synthesize|synthesize|reports/synthesize|investigations/multisource)/?$")),
+    ("POST", re.compile(r"^/api/v1/cases/[^/]+/(investigations/synthesize|synthesize|reports/synthesize|investigations/multisource|investigations/multisource/stress-test)/?$")),
     ("GET", re.compile(r"^/api/v1/cases/[^/]+/reports/export/?$")),
 )
 

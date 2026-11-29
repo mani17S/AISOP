@@ -39,6 +39,7 @@ import {
   NormalizedEventSummary,
   PaginatedResponse,
   ReportExportResponse,
+  StressTestResult,
 } from '../types';
 
 import { normalizeApiKey } from '../utils/apiKey';
@@ -349,6 +350,11 @@ class ApiClient {
       `/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource`,
       { method: 'POST', body: JSON.stringify(params), signal }
     );
+  }
+
+  /** Which findings depend on which evidence source. Deterministic; nothing is stored. */
+  public async stressTestCase(caseId: string): Promise<StressTestResult> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/stress-test`, { method: 'POST' });
   }
 
   /** Record the case lead's review (approve or reject) of the latest investigation. Lead only; bound to the fingerprint the reviewer saw. */

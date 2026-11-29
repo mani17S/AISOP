@@ -82,6 +82,7 @@ CASE_ROUTE_BODIES: dict[tuple[str, str], object] = {
     ("POST", "/api/v1/cases/{case_id}/evidence/domain"): {"records": []},
     ("POST", "/api/v1/cases/{case_id}/investigations/multisource"): {},
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/export"): None,
+    ("POST", "/api/v1/cases/{case_id}/investigations/multisource/stress-test"): None,
     ("POST", "/api/v1/cases/{case_id}/investigations/multisource/review"): {"decision": "approve", "evidence_fingerprint": "a" * 64, "investigation_id": "00000000-0000-0000-0000-000000000001"},
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/{section}"): None,
     ("POST", "/api/v1/cases/{case_id}/investigations/synthesize"): {},
@@ -131,6 +132,10 @@ async def test_api1_unassigned_and_nonexistent_cases_are_indistinguishable_on_ev
     case = await seed_case_with_lead(db_session, lead=lead)
     tok, _ = await seed_analyst_with_token(db_session, prefix=f"idor{role}", username=f"idor{role}", global_role=global_role)
     _tolerant_db(app_instance, db_session)
+    # This is about access, not rate limits (tested separately): the matrix sends more costly requests than one burst allows.
+    for middleware in app_instance.user_middleware:
+        if middleware.cls is RateLimitMiddleware:
+            middleware.kwargs["enabled"] = False
     async with client_for(app_instance) as c:
         for (method, template), body in CASE_ROUTE_BODIES.items():
             path = template.replace("{section}", "status")

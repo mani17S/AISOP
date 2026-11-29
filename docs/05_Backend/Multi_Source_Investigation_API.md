@@ -6,6 +6,7 @@ Status: IMPLEMENTED and tested offline (SQLite, scripted LLM). PostgreSQL behavi
 | Method and path | Roles | Purpose | Success | Notable errors |
 |---|---|---|---|---|
 | `POST /cases/{case_id}/investigations/multisource` | case investigator or lead (and, for `use_llm`, global tier-1/2/admin via `can_execute_case_synthesis`) | Start, or reuse, a deterministic investigation of the evidence linked to the case | 201 new result stored; 200 identical evidence, stored result returned (`reused: true`) | 401 unauthenticated; 404 unassigned (anti-enumeration); 403 viewer, or `use_llm` without role; 409 case closed/archived, or evidence changed during the run; 413 more than 1,000 evidence items linked to the case; 422 invalid body or id; 500 audit write failed (generic) |
+| `POST /cases/{case_id}/investigations/multisource/stress-test` | case investigator or lead | Conclusion stress test: remove one evidence source at a time and re-run the deterministic investigation, to show which findings and verdict depend on which source. No model, nothing stored; each run uses the same rules and the same sufficiency gate. One source at a time only | 200 | 401; 404 unassigned; 403 viewer; 413 more than 300 evidence items; counts against the expensive-request limit |
 | `GET /cases/{case_id}/investigations/multisource/{section}` | case viewer, investigator, lead | Read a section of the latest stored result | 200 | 401, 404 (unassigned, or none started), 422 unknown section |
 
 `section` is one of `status`, `timeline`, `correlation`, `attack`, `sufficiency`, `report`.

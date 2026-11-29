@@ -48,6 +48,7 @@ from app.models.evidence import NormalizedEventModel, RawEvidence
 from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_rationale
 from app.modules.correlation.mitre import MAPPING_VERSION
 from app.modules.correlation.report import REASON_EXPLANATIONS
+from app.modules.correlation.stress import stress_test as run_stress_test
 from app.modules.correlation.workflow import WORKFLOW_VERSION, IncidentAnalysis, WorkflowResult, run_workflow
 from app.services import analysis_executor
 from app.services.attack_reference_service import resolve_attack_reference
@@ -77,6 +78,7 @@ MAX_OBSERVATIONS_LISTED = 500
 #: cost grows roughly four-fold per doubling, so larger case evidence sets are refused rather than risking memory
 #: exhaustion. The stored-result caps keep one audit row (and the activity feed that lists it) bounded.
 MAX_EVIDENCE_PER_RUN = 1000
+MAX_EVIDENCE_PER_STRESS_TEST = 300  # every source costs one more full run
 MAX_STORED_INCIDENTS = 25
 MAX_REJECTED_LISTED = 200
 MAX_CONTRADICTIONS_LISTED = 200
@@ -249,6 +251,18 @@ class MultiSourceInvestigationService:
             .where(CaseAssignmentModel.case_id == case_id, Analyst.id == analyst_id)
         )).first()
         return row is not None and bool(row.is_active) and can_link_case_evidence(row.global_role, row.case_role)
+
+    # ── stress test (read-only) ─────────────────────────────────────────────
+    async def stress_test(self, *, session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any]:
+        """Which findings and verdict survive losing one source. Deterministic; nothing is written."""
+        linked = (await session.execute(
+            select(func.count()).select_from(CaseEvidenceModel).where(CaseEvidenceModel.case_id == case_id)
+        )).scalar_one()
+        if linked > MAX_EVIDENCE_PER_STRESS_TEST:
+            raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit for a stress test is {MAX_EVIDENCE_PER_STRESS_TEST}.")
+        records, digests, keys, _pairs = await self._load_inputs(session, case_id)
+        await session.rollback()  # no connection is held while the runs are computed
+        return await asyncio.to_thread(run_stress_test, records, digests, keys)
 
     # ── start ───────────────────────────────────────────────────────────────
     async def start(

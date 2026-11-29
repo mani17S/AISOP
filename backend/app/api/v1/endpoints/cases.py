@@ -555,6 +555,21 @@ async def review_multisource_investigation(
         raise _multisource_http_error(exc)
 
 
+@router.post(
+    "/{case_id}/investigations/multisource/stress-test",
+    summary="Show which findings depend on which evidence source (deterministic, nothing stored)",
+)
+async def stress_test_case_evidence(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    try:
+        return await MultiSourceInvestigationService().stress_test(session=session, case_id=case_id)
+    except MultiSourceError as exc:
+        raise _multisource_http_error(exc)
+
+
 @router.get(
     "/{case_id}/investigations/multisource/export",
     summary="Release the approved multi-source report (case lead approval of the current result required)",
