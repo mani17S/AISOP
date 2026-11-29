@@ -90,6 +90,15 @@ _UNSAFE_LINK_TARGET_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Security review 2026-11-29: severity is already immune to the model (it comes only from rule_mappings, below). This
+# catches the narrower, separate gap where the model's own free-text narrative could still read as a dismissal
+# underneath a correct, rule-confirmed severity badge, e.g. because evidence text tried to instruct the model to
+# abstain or declare the activity benign. It never changes severity; it only flags the narrative for the analyst.
+_DISMISSIVE_NARRATIVE_RE = re.compile(
+    r"(?i)\b(?:benign|false positive|no threats?(?: found| detected| observed)?|no malicious activity|"
+    r"not malicious|no action(?: is)? (?:required|needed)|routine activity|nothing (?:of interest|malicious))\b"
+)
+
 _SUCCESSFUL_OUTCOMES = frozenset({"success", "succeeded", "successful"})
 _BLOCKED_OUTCOMES = frozenset({"blocked", "denied", "prevented", "rejected", "quarantined"})
 _FAILURE_OUTCOMES = frozenset({"failure", "failed"})
@@ -641,6 +650,28 @@ class DeterministicReportSynthesizer:
             )
             business_risk = self._determine_business_risk(incident_severity)
 
+        # 9b. Narrative-vs-severity cross-check (security review 2026-11-29). Detection rules, not the model, already set
+        # `incident_severity` above; this only checks that the model's own prose does not quietly contradict a
+        # rule-confirmed finding (an empty answer, or dismissive wording), which prompt-injected evidence text could
+        # otherwise produce. It never changes the severity itself, only flags the narrative for the analyst.
+        narrative_contradicts_severity = False
+        if not withhold_analytics and incident_severity in (
+            IncidentSeverityTier.MEDIUM, IncidentSeverityTier.HIGH, IncidentSeverityTier.CRITICAL,
+        ):
+            material_hypotheses = [h for h in validation_result.output.mitre_attack_hypotheses if _is_material_hypothesis(h)]
+            looks_dismissive = bool(_DISMISSIVE_NARRATIVE_RE.search(validation_result.output.investigation_summary or ""))
+            if (not confirmed_claims and not material_hypotheses) or looks_dismissive:
+                narrative_contradicts_severity = True
+                contradiction_note = (
+                    f"AI_NARRATIVE_CONTRADICTS_DETECTION_SEVERITY: Detection rules independently establish "
+                    f"{incident_severity.value.upper()} severity for this case. The AI narrative does not confirm this "
+                    "and may have been shaped by evidence text; treat it as unverified and do not use it to downgrade "
+                    "this case."
+                )
+                if contradiction_note not in gaps_list:
+                    gaps_list.append(contradiction_note)
+                    gaps_list.sort()
+
         # 10. Sanitized Advisory Actions
         sanitized_actions = [
             _sanitize_action_text(act)
@@ -659,6 +690,11 @@ class DeterministicReportSynthesizer:
         )
         if withhold_analytics:
             exec_summary_text = f"{_SUBMITTED_MATERIAL_PREFIX} {exec_summary_text}"
+        elif narrative_contradicts_severity:
+            exec_summary_text = (
+                f"[GUARDRAIL CAUTION: Detection rules independently found {incident_severity.value.upper()} severity; "
+                "this AI narrative does not reflect that and was not relied on to set severity.] " + exec_summary_text
+            )
         exec_brief = ExecutiveBrief(
             investigation_id=validation_result.output.investigation_id,
             generated_at_utc=generated_at,

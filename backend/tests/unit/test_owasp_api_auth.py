@@ -6,6 +6,7 @@ docs/07_Security/OWASP_API_Top10_Review.md. Synthetic data only.
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 import uuid
 
@@ -211,4 +212,28 @@ async def test_a_genuine_key_still_works_from_a_locked_address_and_guessing_stay
         for _ in range(5):
             assert (await c.get(CASES, headers=from_ip(address, wrong))).status_code == 429
         assert (await c.get(CASES, headers=from_ip(address, victim))).status_code == 429
+        assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200
+
+
+# Shared proxy address, the other direction: an endlessly-rotating fake token must not get unlimited free
+# database lookups just because it never repeats a prefix (OWASP API4). A genuine key's first use must still work.
+@pytest.mark.anyio
+async def test_unknown_prefixes_stop_being_looked_up_once_an_address_is_locked(db_session, app_instance):
+    token, _ = await seed_analyst_with_token(db_session, prefix="probe2", username="probe2", global_role="analyst_tier_2")
+    real_prefix = hashlib.md5(b"probe2").hexdigest()[:16]  # seed_analyst_with_token derives the actual token_prefix this way
+    address = "198.51.100.61"
+    throttle = app_instance.state.auth_throttle
+    async with client_for(app_instance) as c:
+        for _ in range(20):
+            await c.get(CASES, headers=from_ip(address, random_canonical_key()))
+        assert (await c.get(CASES, headers=from_ip(address, random_canonical_key()))).status_code == 429
+        assert not throttle.is_prefix_known(real_prefix)
+        # the genuine key still works the first time, even though the address is locked (the existing guarantee)
+        assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200
+        assert throttle.is_prefix_known(real_prefix)
+        # a flood of fresh, never-valid prefixes from the now-locked address is bounded, not free forever
+        for _ in range(30):
+            await c.get(CASES, headers=from_ip(address, random_canonical_key()))
+        assert throttle.probe_retry_after(address) > 0
+        # the genuine key, already known, is unaffected by that budget
         assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200

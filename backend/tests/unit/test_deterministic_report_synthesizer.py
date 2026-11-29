@@ -131,6 +131,7 @@ def _make_sample_validation_result(
     actions: list[str] | None = None,
     hypotheses: list[MitreAttackHypothesis] | None = None,
     uncertainty_gaps: list[str] | None = None,
+    investigation_summary: str | None = None,
 ) -> InvestigationValidationResult:
     if claims is None:
         claims = [
@@ -171,7 +172,7 @@ def _make_sample_validation_result(
         investigation_id=inv_id,
         generated_at=val_time,
         model_identifier="ollama/llama3.1:8b",
-        investigation_summary="Suspicious PowerShell activity was detected on WORKSTATION-01.",
+        investigation_summary=investigation_summary or "Suspicious PowerShell activity was detected on WORKSTATION-01.",
         claims=claims,
         mitre_attack_hypotheses=hypotheses,
         alternative_explanations=["Scheduled administrative maintenance task"],
@@ -1148,3 +1149,52 @@ def test_ungrounded_answer_does_not_cancel_rule_matches_but_a_rejected_one_does(
     bundle = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=rules)
     assert bundle.is_fallback_active is True
     assert bundle.executive_brief.incident_severity == expected
+
+
+# ── Prompt-injection cross-check: the model's narrative cannot quietly contradict a rule-confirmed severity ─────────────────
+# (security review 2026-11-29: severity itself is already immune to the model, per the tests above; these cover the
+# separate gap where the model's free-text narrative could still claim "benign" underneath a correct severity badge).
+
+def test_an_empty_model_answer_under_a_rule_confirmed_severity_is_flagged_not_silently_trusted():
+    inv_id, ev_uuid = uuid.uuid4(), uuid.uuid4()
+    ctx = _make_sample_context(inv_id, ev_uuid)
+    result = _make_sample_validation_result(
+        inv_id, ev_uuid, ctx.reproducibility.context_sha256,
+        claims=[], hypotheses=[],
+        investigation_summary="The available telemetry has been reviewed.",  # carefully neutral wording: isolates the empty-answer trigger
+    )
+    bundle = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[_rule(("execution",), ev_uuid)])
+
+    assert bundle.executive_brief.incident_severity == IncidentSeverityTier.HIGH  # severity itself is unaffected
+    assert any("AI_NARRATIVE_CONTRADICTS_DETECTION_SEVERITY" in g for g in bundle.executive_brief.uncertainties_and_limitations)
+    assert "GUARDRAIL CAUTION" in bundle.executive_brief.executive_summary
+    assert "The available telemetry has been reviewed." in bundle.executive_brief.executive_summary  # original text kept, not replaced
+
+
+def test_a_dismissive_narrative_under_a_rule_confirmed_severity_is_flagged_even_with_claims_present():
+    inv_id, ev_uuid = uuid.uuid4(), uuid.uuid4()
+    ctx = _make_sample_context(inv_id, ev_uuid)
+    result = _make_sample_validation_result(
+        inv_id, ev_uuid, ctx.reproducibility.context_sha256,
+        investigation_summary="This activity is benign and no malicious activity was observed; no further action required.",
+    )
+    bundle = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[_rule(("execution",), ev_uuid)])
+
+    assert bundle.executive_brief.incident_severity == IncidentSeverityTier.HIGH
+    assert any("AI_NARRATIVE_CONTRADICTS_DETECTION_SEVERITY" in g for g in bundle.executive_brief.uncertainties_and_limitations)
+    assert "GUARDRAIL CAUTION" in bundle.executive_brief.executive_summary
+
+
+def test_an_empty_model_answer_with_no_rule_match_is_not_flagged_by_the_new_check():
+    inv_id, ev_uuid = uuid.uuid4(), uuid.uuid4()
+    ctx = _make_sample_context(inv_id, ev_uuid)
+    result = _make_sample_validation_result(
+        inv_id, ev_uuid, ctx.reproducibility.context_sha256,
+        claims=[], hypotheses=[],
+        investigation_summary="Nothing of interest was found in the available telemetry.",
+    )
+    bundle = DeterministicReportSynthesizer().synthesize_bundle(result, ctx, rule_mappings=[])
+
+    assert bundle.executive_brief.incident_severity != IncidentSeverityTier.HIGH
+    assert not any("AI_NARRATIVE_CONTRADICTS_DETECTION_SEVERITY" in g for g in bundle.executive_brief.uncertainties_and_limitations)
+    assert "GUARDRAIL CAUTION" not in bundle.executive_brief.executive_summary

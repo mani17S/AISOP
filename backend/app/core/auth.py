@@ -172,6 +172,27 @@ async def verify_api_key(
         if address_locked:
             locked_out()
 
+    def probe_checked() -> None:
+        """
+        Bounds how many database lookups an address already locked for failed credentials can still draw by presenting
+        a canonical-shaped token whose prefix has never been found to exist: an endlessly-rotating synthetic token
+        never repeats a prefix, so the (address, prefix) lock above never engages for it. A prefix any lookup ever
+        actually found always bypasses this (mark_prefix_known), so a genuine key's first use from a locked shared
+        address is unaffected, as is every later use of it or of any other already-seen key (OWASP API4).
+        """
+        if throttle is None or client_ip is None or key_prefix is None:
+            return
+        if throttle.retry_after(client_ip) == 0:
+            return  # address is not failure-locked: the ordinary per-request rate limit already bounds this
+        if throttle.is_prefix_known(key_prefix):
+            return
+        wait = throttle.probe_retry_after(client_ip)
+        if wait:
+            if request is not None:
+                request.state.security_reason = REASON_AUTH_LOCKED_OUT
+            raise AuthLockedOut(wait)
+        throttle.record_probe(client_ip)
+
     candidate_key: str | None = None
     auth_bearer_key: str | None = None
     x_api_header_key: str | None = None
@@ -232,6 +253,7 @@ async def verify_api_key(
         key_prefix = prefix
         # Only the (address, prefix) lock refuses before verification: a shared address must not shut out a genuine key.
         locked_out(address=False)
+        probe_checked()
 
         # Environment policy enforcement: test tokens strictly forbidden in staging and production
         if settings.ENVIRONMENT in ("staging", "production") and env == "test":
@@ -254,6 +276,8 @@ async def verify_api_key(
                 if client_record is None:
                     auth_data = None
                 else:
+                    if throttle is not None:
+                        throttle.mark_prefix_known(prefix)  # a real row exists; never budget-limited again, any secret outcome
                     analyst_rec = client_record.analyst
                     auth_data = {
                         "client_is_active": client_record.is_active,
