@@ -1034,3 +1034,14 @@ async def test_listing_applies_the_severity_filter(app_instance, db_session):
         assert (await client.get("/api/v1/cases?severity=low&status=open", headers=headers)).json()["total"] == 1
         assert (await client.get("/api/v1/cases?severity=critical", headers=headers)).json()["total"] == 0
         assert (await client.get("/api/v1/cases?severity=urgent", headers=headers)).status_code == 422
+
+
+@pytest.mark.anyio
+async def test_listing_names_the_lead_analyst(app_instance, db_session):
+    token, _ = await seed_analyst_with_token(db_session, prefix="listlead111111", username="analyst_named")
+    headers = {"Authorization": f"Bearer {token}"}
+    transport = httpx.ASGITransport(app=app_instance)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (await client.post("/api/v1/cases", headers=headers, json={"title": "named", "severity": "low"})).status_code == 201
+        listed = (await client.get("/api/v1/cases", headers=headers)).json()["items"]
+    assert [item["lead_analyst_username"] for item in listed] == ["analyst_named"]

@@ -436,7 +436,7 @@ class TestPhase4CEndToEndInvestigationScenario:
         )
         assert export_resp.format == "markdown"
         assert export_resp.view == "bundle"
-        assert "Part 1 — Executive Brief" in export_resp.content
+        assert "Part 1: Executive Brief" in export_resp.content
         assert export_resp.filename.endswith(".md")
 
         # ── Stage 13: Audit Trail Verification ───────────────────────────────
@@ -605,7 +605,7 @@ class TestReportQualityAndExport:
             assert md_data["format"] == "markdown"
             assert md_data["view"] == "bundle"
             assert md_data["filename"].endswith(".md")
-            assert "Part 1 — Executive Brief" in md_data["content"]
+            assert "Part 1: Executive Brief" in md_data["content"]
             assert md_data["is_server_verified"] is True
             assert len(md_data["context_sha256"]) == 64
 

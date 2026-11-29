@@ -14,6 +14,7 @@ import { InvestigationWorkspace } from '../components/InvestigationWorkspace';
 import { Dialog } from '../components/Dialog';
 import { CloseIcon } from '../components/Icons';
 import { VerdictBadge } from '../components/VerdictBadge';
+import { formatInstant } from '../utils/time';
 
 const PAGE_SIZE = 10;
 
@@ -339,7 +340,7 @@ export const Cases: React.FC<CasesProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
                 <div>Lead analyst: <span className="font-mono">{selectedCase.lead_analyst_id}</span></div>
-                <div>Created: <span>{new Date(selectedCase.created_at).toLocaleString()}</span></div>
+                <div>Created: <span>{formatInstant(selectedCase.created_at, 'UTC')}</span></div>
               </div>
             </div>
             <div className="modal-footer">

@@ -11,6 +11,8 @@ import { HealthResponse, CaseResponse } from '../types';
 import { RoleGuard } from '../components/RoleGuard';
 import { useAuth } from '../contexts/AuthContext';
 import { SetupNotice } from '../components/SetupNotice';
+import { useTimeZone } from '../contexts/TimeZoneContext';
+import { formatInstant } from '../utils/time';
 
 export interface DashboardProps {
   onNavigate: (tab: string) => void;
@@ -34,6 +36,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   initialLoading,
 }) => {
   const { apiKey } = useAuth();
+  const { zone } = useTimeZone();
   const [health, setHealth] = useState<HealthResponse | null>(initialHealth ?? null);
   const [cases, setCases] = useState<CaseResponse[]>(initialCases ?? []);
   const [loading, setLoading] = useState<boolean>(initialLoading ?? true);
@@ -207,7 +210,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className={`badge badge-${item.status}`}>{item.status}</span>
                   </td>
                   <td style={{ color: 'var(--text-muted)' }}>
-                    {new Date(item.created_at).toLocaleDateString()}
+                    {formatInstant(item.created_at, zone)}
                   </td>
                 </tr>
               ))}

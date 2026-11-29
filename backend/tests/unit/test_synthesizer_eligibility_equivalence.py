@@ -12,6 +12,8 @@ IMPORTANT, read before changing anything here:
   refactor pass.
 * Regenerated 2026-11-28 for an owner-approved policy change: model-asserted tactics no longer set a severity tier. Compared with
   the previous record, only severity, its justification, business risk, gaps and the Markdown that shows them differ.
+* Regenerated 2026-11-29 for the owner's rule of no em dashes in output. Checked case by case: 37 of 259 bundles differ, each
+  only by an em dash becoming a hyphen.
 * The invariant tests (second half) assert only properties that are already owner-stated or already implemented and approved.
   They do not assert any target severity value and do not decide O3, O4, O9 or the tactic risk table.
 """

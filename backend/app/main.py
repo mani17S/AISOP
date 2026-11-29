@@ -164,7 +164,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
-        description="AISOP — AI Security Investigation & Operations Platform Backend",
+        description="AISOP: AI Security Investigation & Operations Platform Backend",
         # Interactive docs and the schema describe every endpoint and are served only in development.
         docs_url="/docs" if settings.ENVIRONMENT == "development" else None,
         redoc_url="/redoc" if settings.ENVIRONMENT == "development" else None,

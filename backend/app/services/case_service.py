@@ -559,6 +559,12 @@ class CaseService:
                 )
             )
 
+        names = dict((await session.execute(
+            select(Analyst.id, Analyst.username).where(Analyst.id.in_({item.lead_analyst_id for item in items}))
+        )).all())
+        for item in items:
+            item.lead_analyst_username = names.get(item.lead_analyst_id)
+
         return items, total
 
     async def get_case_detail(
@@ -2005,13 +2011,13 @@ class CaseService:
                     f"- **Generated At:** {bundle.generated_at_utc.isoformat()} (UTC)\n"
                     f"- **Integrity Verification:** Cryptographically Anchored in Server Audit Log\n\n"
                     f"---\n\n"
-                    f"## Part 1 — Executive Brief\n\n"
+                    f"## Part 1: Executive Brief\n\n"
                     f"{bundle.markdown_executive}\n\n"
                     f"---\n\n"
-                    f"## Part 2 — Technical Incident Response Report\n\n"
+                    f"## Part 2: Technical Incident Response Report\n\n"
                     f"{bundle.markdown_technical}\n\n"
                     f"---\n\n"
-                    f"## Part 3 — Detection Engineering Report\n\n"
+                    f"## Part 3: Detection Engineering Report\n\n"
                     f"{bundle.markdown_detection}\n"
                 )
             filename = f"aisop-case-{str(case_id)[:8]}-report-{view_norm}.md"

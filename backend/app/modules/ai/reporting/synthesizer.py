@@ -185,12 +185,12 @@ def _sanitize_table_cell(text: str) -> str:
     - Normalizes newlines to <br> to preserve tabular row integrity.
     """
     if not text:
-        return "—"
+        return "-"
     cleaned = _break_links(_UNSAFE_LINK_TARGET_RE.sub(r"[\1](#blocked-unsafe-link)", text))
     cleaned = html.escape(cleaned, quote=True)
     cleaned = cleaned.replace("|", r"\|")
     cleaned = cleaned.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
-    return cleaned.strip() or "—"
+    return cleaned.strip() or "-"
 
 
 def _neutralize_markdown_structural_hijacking(text: str) -> str:
@@ -224,7 +224,7 @@ def _neutralize_markdown_structural_hijacking(text: str) -> str:
 def _sanitize_inline_code(text: str) -> str:
     """Format string inside inline backticks, safely handling internal backticks."""
     if not text:
-        return "`—`"
+        return "`-`"
     # A line break would end the code span and a bare pipe would split a table cell.
     text = " ".join(text.splitlines()).replace("|", "\\|")
     max_run = 0
@@ -1321,7 +1321,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Analytical Inferences & Hypotheses (Review Required)")
         if report.hypotheses_and_inferences:
             for idx, c in enumerate(report.hypotheses_and_inferences, start=1):
-                notes = f" — *Notes: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
+                notes = f" - *Notes: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
                 lines.append(f"{idx}. {_neutralize_markdown_structural_hijacking(c.claim_text)}")
                 lines.append(f"   - **Status:** `{c.grounding_status}` | **Model-reported confidence:** `{c.confidence:.2f}`{notes}")
                 lines.extend(_verification_markdown_lines(c))
@@ -1332,7 +1332,7 @@ class DeterministicReportSynthesizer:
         lines.append("## Audit: Refuted or Unsupported Claims")
         if report.unsupported_or_contradicted_claims:
             for idx, c in enumerate(report.unsupported_or_contradicted_claims, start=1):
-                notes = f" — *Reason: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
+                notes = f" - *Reason: {_neutralize_markdown_structural_hijacking(' '.join(c.analyst_notes.splitlines()))}*" if c.analyst_notes else ""
                 lines.append(f"{idx}. {_neutralize_markdown_structural_hijacking(c.claim_text)}")
                 lines.append(f"   - **Disposition:** `{c.grounding_status.upper()}`{notes}")
                 lines.extend(_verification_markdown_lines(c))
@@ -1345,7 +1345,7 @@ class DeterministicReportSynthesizer:
             lines.append("| Technique ID | Name | Tactics | Model-reported confidence | Evidence Citations |")
             lines.append("| :--- | :--- | :--- | :--- | :--- |")
             for m in report.mitre_attack_mappings:
-                tactics_str = ", ".join(m["tactics"]) or "—"
+                tactics_str = ", ".join(m["tactics"]) or "-"
                 citations_str = ", ".join(f"`{u[:8]}...`" for u in m["supporting_event_uuids"]) or "None"
                 lines.append(
                     f"| {_sanitize_inline_code(m['technique_id'])} "
