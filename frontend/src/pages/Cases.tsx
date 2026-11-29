@@ -13,7 +13,7 @@ import { SetupNotice, isAuthMessage } from '../components/SetupNotice';
 import { InvestigationWorkspace } from '../components/InvestigationWorkspace';
 import { Dialog } from '../components/Dialog';
 import { CloseIcon } from '../components/Icons';
-import { VerdictBadge } from '../components/VerdictBadge';
+import { VerdictBadge } from '../components/VerdictBadge';
 
 const PAGE_SIZE = 10;
 
