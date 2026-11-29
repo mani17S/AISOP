@@ -485,6 +485,7 @@ class CaseService:
         status_filter: CaseStatus | None = None,
         page: int = 1,
         limit: int = 50,
+        severity_filter: CaseSeverity | None = None,
     ) -> tuple[list[CaseResponse], int]:
         """
         Retrieve paginated cases where the analyst holds an active assignment.
@@ -497,6 +498,8 @@ class CaseService:
         )
         if status_filter is not None:
             count_stmt = count_stmt.where(CaseModel.status == status_filter.value)
+        if severity_filter is not None:
+            count_stmt = count_stmt.where(CaseModel.severity == severity_filter.value)
 
         count_res = await session.execute(count_stmt)
         total = count_res.scalar() or 0
@@ -513,6 +516,8 @@ class CaseService:
         )
         if status_filter is not None:
             data_stmt = data_stmt.where(CaseModel.status == status_filter.value)
+        if severity_filter is not None:
+            data_stmt = data_stmt.where(CaseModel.severity == severity_filter.value)
 
         data_stmt = (
             data_stmt.order_by(CaseModel.created_at.desc(), CaseModel.id.desc())

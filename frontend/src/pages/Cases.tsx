@@ -13,7 +13,9 @@ import { SetupNotice, isAuthMessage } from '../components/SetupNotice';
 import { InvestigationWorkspace } from '../components/InvestigationWorkspace';
 import { Dialog } from '../components/Dialog';
 import { CloseIcon } from '../components/Icons';
-import { VerdictBadge } from '../components/VerdictBadge';
+import { VerdictBadge } from '../components/VerdictBadge';
+
+const PAGE_SIZE = 10;
 
 interface CasesProps {
   onNavigateToReport?: (caseId: string) => void;
@@ -77,7 +79,7 @@ export const Cases: React.FC<CasesProps> = ({
     try {
       const res = await api.getCases({
         page,
-        limit: 10,
+        limit: PAGE_SIZE,
         status: statusFilter || undefined,
         severity: severityFilter || undefined,
       });
@@ -292,6 +294,22 @@ export const Cases: React.FC<CasesProps> = ({
               ))}
             </tbody>
           </table>
+        )}
+
+        {!error && total > PAGE_SIZE && (
+          <div className="table-pager">
+            <div>
+              Page {page} of {Math.ceil(total / PAGE_SIZE)}
+            </div>
+            <div className="btn-group">
+              <button className="btn btn-secondary" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>
+                Previous
+              </button>
+              <button className="btn btn-secondary" disabled={loading || page * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>
+                Next
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

@@ -76,6 +76,7 @@ from app.schemas.case import (
     CaseMetadataUpdateRequest,
     CaseResponse,
     CaseScopedEvidenceItem,
+    CaseSeverity,
     CaseStatus,
     LeadTransferRequest,
 )
@@ -170,6 +171,7 @@ async def list_cases(
         alias="status",
         description="Filter by lifecycle status",
     ),
+    severity: CaseSeverity | None = Query(default=None, description="Filter by severity"),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[CaseResponse]:
@@ -182,6 +184,7 @@ async def list_cases(
         session=session,
         analyst_id=analyst.analyst_id,
         status_filter=case_status,
+        severity_filter=severity,
         page=page,
         limit=limit,
     )

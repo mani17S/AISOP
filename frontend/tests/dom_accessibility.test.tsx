@@ -463,3 +463,38 @@ describe('Consumers classify errors by stable kind, not by message text (Phase 2
     assert.ok(document.querySelectorAll('[role="alert"]').length >= 1);
   });
 });
+
+describe('Cases paging (DOM-simulated)', () => {
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const record = (n: number) => ({ id: `id-${n}`, case_number: `CASE-${n}`, title: `Case ${n}`, severity: 'low', status: 'open', created_at: '2026-11-20T10:00:00Z' });
+  const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === label) as HTMLButtonElement | undefined;
+  const serve = (total: number, asked: string[]) => {
+    (globalThis as { fetch?: unknown }).fetch = (url: string) => {
+      asked.push(String(url));
+      const page = Number(new URL(String(url), 'http://localhost/').searchParams.get('page') || 1);
+      const body = { items: [record(page)], total, page, limit: 10 };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+  };
+
+  it('moves between pages so that older cases can be reached', async () => {
+    const asked: string[] = [];
+    serve(25, asked);
+    await act(async () => { root.render(<AuthProvider><Cases /></AuthProvider>); });
+    await settle();
+    assert.ok(document.body.textContent!.includes('Page 1 of 3'));
+    assert.strictEqual(button('Previous')!.disabled, true);
+    click(button('Next')!);
+    await settle();
+    assert.ok(asked.some((u) => u.includes('/cases?page=2&limit=10')), 'page 2 must be requested');
+    assert.ok(document.body.textContent!.includes('Page 2 of 3') && document.body.textContent!.includes('CASE-2'));
+    assert.strictEqual(button('Previous')!.disabled, false);
+  });
+
+  it('shows no paging controls when everything fits on one page', async () => {
+    serve(1, []);
+    await act(async () => { root.render(<AuthProvider><Cases /></AuthProvider>); });
+    await settle();
+    assert.strictEqual(button('Next'), undefined);
+  });
+});

@@ -1016,3 +1016,21 @@ class TestCaseActivity:
                 assert ev["case_id"] == case_id
                 assert "actor_username" in ev
                 assert "created_at" in ev
+
+
+@pytest.mark.anyio
+async def test_listing_applies_the_severity_filter(app_instance, db_session):
+    token, _ = await seed_analyst_with_token(db_session, prefix="listsev1111111", username="analyst_sev")
+    headers = {"Authorization": f"Bearer {token}"}
+    transport = httpx.ASGITransport(app=app_instance)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for severity in ("high", "high", "low"):
+            res = await client.post("/api/v1/cases", headers=headers, json={"title": f"{severity} case", "severity": severity})
+            assert res.status_code == 201
+
+        high = (await client.get("/api/v1/cases?severity=high&limit=1", headers=headers)).json()
+        assert high["total"] == 2 and high["total_pages"] == 2
+        assert [item["severity"] for item in high["items"]] == ["high"]
+        assert (await client.get("/api/v1/cases?severity=low&status=open", headers=headers)).json()["total"] == 1
+        assert (await client.get("/api/v1/cases?severity=critical", headers=headers)).json()["total"] == 0
+        assert (await client.get("/api/v1/cases?severity=urgent", headers=headers)).status_code == 422
