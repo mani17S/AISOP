@@ -153,20 +153,24 @@ async def verify_api_key(
     client_ip = resolve_client_ip(request, settings.RATE_LIMIT_TRUSTED_PROXIES) if throttle is not None else None
     key_prefix: str | None = None
 
-    def locked_out() -> None:
-        wait = throttle.retry_after(client_ip, key_prefix) if throttle is not None and client_ip is not None else 0
+    def locked_out(address: bool = True) -> None:
+        wait = throttle.retry_after(client_ip, key_prefix, address=address) if throttle is not None and client_ip is not None else 0
         if wait:
             if request is not None:
                 request.state.security_reason = REASON_AUTH_LOCKED_OUT  # lets the Security page tell a lockout from throttling
             raise AuthLockedOut(wait)
 
     def failed() -> None:
-        """A credential was presented and refused: count it toward the lockout (called just before raising the 401)."""
-        if throttle is not None and client_ip is not None:
-            throttle.record_failure(client_ip, key_prefix)
-
-    if authorization is not None or x_api_key is not None:
-        locked_out()
+        """
+        A credential was presented and refused: count it toward the lockout (called just before raising the 401). From a
+        locked address the answer is 429 instead, and only the (address, prefix) counter advances.
+        """
+        if throttle is None or client_ip is None:
+            return
+        address_locked = throttle.retry_after(client_ip) > 0
+        throttle.record_failure(client_ip, key_prefix, address=not address_locked)
+        if address_locked:
+            locked_out()
 
     candidate_key: str | None = None
     auth_bearer_key: str | None = None
@@ -226,7 +230,8 @@ async def verify_api_key(
     if is_canonical_token(candidate_key):
         env, prefix, _ = parse_canonical_token(candidate_key)
         key_prefix = prefix
-        locked_out()  # now that the prefix is known, also honour the (address, prefix) lockout
+        # Only the (address, prefix) lock refuses before verification: a shared address must not shut out a genuine key.
+        locked_out(address=False)
 
         # Environment policy enforcement: test tokens strictly forbidden in staging and production
         if settings.ENVIRONMENT in ("staging", "production") and env == "test":
@@ -363,6 +368,7 @@ async def verify_api_key(
         )
 
     # 5. Non-canonical token handling (Legacy static keys)
+    locked_out()
     # Strictly reject legacy keys if API_AUTH_ALLOW_LEGACY_KEYS is False
     if not settings.API_AUTH_ALLOW_LEGACY_KEYS:
         failed()

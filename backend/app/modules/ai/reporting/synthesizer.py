@@ -1130,7 +1130,7 @@ class DeterministicReportSynthesizer:
                 "Immediate analyst triage, host containment scoping, and forensic preservation are required."
             ),
             IncidentSeverityTier.HIGH: (
-                "Moderate-to-High Operational Risk: Unauthorized execution or defense evasion confirmed on endpoint. "
+                "Moderate-to-High Operational Risk: Execution, privilege escalation, persistence, or defense evasion activity recorded as successful."
                 "Verification of lateral movement scope is necessary."
             ),
             IncidentSeverityTier.MEDIUM: (

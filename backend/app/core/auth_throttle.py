@@ -5,6 +5,8 @@ In-memory, per-process, sliding-window failure counter with a lockout that doubl
 client address (and on the (address, key prefix) pair), never on the key prefix alone, so an attacker who knows or guesses
 a prefix cannot lock the legitimate owner out from another address. Only credentials that were actually presented and
 rejected count; requests with no credential do not. A successful authentication clears the (address, prefix) counter.
+Many clients can share one address behind a proxy, so the address-only lock never refuses a canonical key that verifies;
+the (address, prefix) lock still does, and keeps counting while the address is locked.
 
 Nothing here stores or logs a secret: keys are never seen by this module, only the non-secret address and prefix strings.
 State lives on ``app.state.auth_throttle`` so each application instance (and each test) has its own.
@@ -42,8 +44,8 @@ class AuthFailureThrottle:
         self._lock = threading.Lock()
 
     @staticmethod
-    def _keys(ip: str, prefix: str | None) -> list[tuple[str, int | None]]:
-        keys: list[tuple[str, int | None]] = [(f"ip:{ip}", None)]
+    def _keys(ip: str, prefix: str | None, address: bool = True) -> list[tuple[str, int | None]]:
+        keys: list[tuple[str, int | None]] = [(f"ip:{ip}", None)] if address else []
         if prefix:
             keys.append((f"pair:{ip}:{prefix}", -1))
         return keys
@@ -51,12 +53,12 @@ class AuthFailureThrottle:
     def _limit_for(self, key: str) -> int:
         return self.max_per_key if key.startswith("pair:") else self.max_per_ip
 
-    def retry_after(self, ip: str, prefix: str | None = None) -> int:
+    def retry_after(self, ip: str, prefix: str | None = None, address: bool = True) -> int:
         """Seconds the caller must wait, or 0 when it may attempt authentication."""
         now = self._now()
         with self._lock:
             wait = 0.0
-            for key, _ in self._keys(ip, prefix):
+            for key, _ in self._keys(ip, prefix, address):
                 until = self._locked_until.get(key)
                 if until is not None:
                     if until > now:
@@ -65,12 +67,12 @@ class AuthFailureThrottle:
                         del self._locked_until[key]
             return int(wait) + 1 if wait > 0 else 0
 
-    def record_failure(self, ip: str, prefix: str | None = None) -> None:
+    def record_failure(self, ip: str, prefix: str | None = None, address: bool = True) -> None:
         now = self._now()
         with self._lock:
             if len(self._failures) > _MAX_TRACKED_KEYS:
                 self._evict(now)
-            for key, _ in self._keys(ip, prefix):
+            for key, _ in self._keys(ip, prefix, address):
                 q = self._failures.setdefault(key, deque())
                 q.append(now)
                 while q and q[0] < now - self.window:

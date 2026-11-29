@@ -545,14 +545,14 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
           <table className="data-table alerts-table table-stack">
             <thead>
               <tr>
-                <th style={{ width: '88px' }}>Severity</th>
+                <th style={{ width: '112px' }}>Severity</th>
                 <th>Alert and source ID</th>
-                <th style={{ width: '152px' }}>Category and adapter</th>
-                <th style={{ width: '104px' }}>MITRE ATT&CK</th>
-                <th style={{ width: '184px' }}>Indicators</th>
-                <th style={{ width: '272px' }}>Generated and ingested</th>
+                <th style={{ width: '176px' }}>Category and adapter</th>
+                <th style={{ width: '96px' }}>MITRE ATT&CK</th>
+                <th style={{ width: '160px' }}>Indicators</th>
+                <th style={{ width: '264px' }}>Generated and ingested</th>
                 <th style={{ width: '96px' }}>Case</th>
-                <th style={{ width: '176px', textAlign: 'right' }}>Actions</th>
+                <th style={{ width: '168px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>

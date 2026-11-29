@@ -39,13 +39,13 @@ export const RoleStrip: React.FC = () => {
       <details className="role-strip-details">
         <summary className="role-strip-title">
           {identity ? (
-            <>
-              Your role: <strong>{ROLE_NAMES[role] ?? role}</strong>.{' '}
-            </>
+            <span>
+              Your role: <strong>{ROLE_NAMES[role] ?? role}</strong>.
+            </span>
           ) : (
-            <>
-              Viewing as <strong>{ROLE_NAMES[role] ?? role}</strong>. Preview only.{' '}
-            </>
+            <span>
+              Viewing as <strong>{ROLE_NAMES[role] ?? role}</strong>. Preview only.
+            </span>
           )}
           <span className="role-strip-more">What this role can do</span>
         </summary>

@@ -35,6 +35,8 @@ Status values: pass (no defect), fixed (defect found, failing test written first
 
 New settings (all default to safe values, in `backend/app/core/config.py`): `AUTH_BRUTE_FORCE_PROTECTION_ENABLED`, `AUTH_FAILURE_MAX_PER_IP` (20 rejected credentials per 5 minutes), `AUTH_LOCKOUT_SECONDS` (60, doubling), `RATE_LIMIT_EXPENSIVE_PER_MINUTE` (20).
 
+Shared proxy addresses (2026-11-29): the address-only lock no longer refuses a canonical key that verifies, so one caller's bad keys cannot shut out everyone behind the same address. Wrong keys from a locked address still get 429. The (address, prefix) lock is unchanged and keeps counting during an address lock. Remaining: someone sharing the address who also knows a key's prefix can lock that one key with 5 wrong secrets; legacy static keys are still refused while the address is locked; the general rate limit is still per address. Tested in-process only, not behind a real proxy.
+
 ## API1:2023 Broken Object Level Authorization
 
 | Module / endpoint | Tested | Evidence | Status | Residual risk |

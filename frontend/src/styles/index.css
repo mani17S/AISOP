@@ -3521,3 +3521,21 @@ body {
 @media (prefers-contrast: more) {
   .verdict-glyph { border-width: 2px; }
 }
+
+/* ── Polish pass (2026-11-29): footer on one line, Reports header like the other pages, security summary spacing ─ */
+
+.app-footer {
+  align-items: center;
+}
+
+.reports-control-panel {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--text-primary);
+  border-radius: 0;
+  padding: 0 0 24px;
+}
+
+.sec-summary {
+  margin-top: 24px;
+}

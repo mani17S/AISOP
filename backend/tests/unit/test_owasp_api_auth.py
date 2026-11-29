@@ -191,3 +191,24 @@ def test_token_generation_has_enough_entropy_and_hashes_are_stored_not_secrets()
     # 8 random bytes of prefix + 32 random bytes (256 bit) of secret, never repeated across calls
     assert len({generate_canonical_credential(env="live")[0] for _ in range(50)}) == 50
     assert uuid  # keep import used
+
+
+# Shared proxy address: other people's bad keys must not shut out a genuine one.
+@pytest.mark.anyio
+async def test_a_genuine_key_still_works_from_a_locked_address_and_guessing_stays_limited(db_session, app_instance):
+    token, _ = await seed_analyst_with_token(db_session, prefix="shared1", username="shared1", global_role="analyst_tier_2")
+    victim, _ = await seed_analyst_with_token(db_session, prefix="shared2", username="shared2", global_role="analyst_tier_2")
+    wrong = victim[:-1] + ("c" if victim[-1] != "c" else "d")
+    address = "198.51.100.50"
+    async with client_for(app_instance) as c:
+        for _ in range(25):
+            last = await c.get(CASES, headers=from_ip(address, random_canonical_key()))
+        assert last.status_code == 429
+        assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200
+        assert (await c.get(CASES, headers=from_ip(address, random_canonical_key()))).status_code == 429
+        assert (await c.get(CASES, headers=from_ip(address, "not-a-real-key"))).status_code == 429
+        # wrong secrets for a known prefix are never answered 401, and still lock that prefix after five
+        for _ in range(5):
+            assert (await c.get(CASES, headers=from_ip(address, wrong))).status_code == 429
+        assert (await c.get(CASES, headers=from_ip(address, victim))).status_code == 429
+        assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200
