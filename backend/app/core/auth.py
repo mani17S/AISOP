@@ -111,6 +111,18 @@ def _get_optional_db_session() -> AsyncSession | None:
     return None
 
 
+async def warm_known_prefixes(throttle: Any, session: AsyncSession) -> int:
+    """
+    Load the non-secret token prefixes of existing API clients into the throttle at start-up, so a valid key never
+    counts against the unrecognized-prefix probe budget, even on its first use after a restart while the shared address
+    is locked. Only prefixes are read, never secrets. Keys created after start-up are added on their first lookup.
+    """
+    prefixes = (await session.execute(select(AnalystApiClient.token_prefix))).scalars().all()
+    for prefix in prefixes:
+        throttle.mark_prefix_known(prefix)
+    return len(prefixes)
+
+
 async def verify_api_key(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,

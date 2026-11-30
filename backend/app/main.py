@@ -135,6 +135,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             error_type=type(exc).__name__,
         )
 
+    # Known key prefixes (non-secret) so a valid key is never refused by the probe budget after a restart. Best effort.
+    throttle = getattr(app.state, "auth_throttle", None)
+    if throttle is not None:
+        try:
+            from app.core.auth import warm_known_prefixes
+            from app.db.session import get_session_factory
+
+            async with get_session_factory()() as session:
+                count = await warm_known_prefixes(throttle, session)
+            logger.info("Known API key prefixes loaded", count=count)
+        except Exception as exc:
+            logger.warning("Known API key prefixes could not be loaded", error_type=type(exc).__name__)
+
     flush_task = asyncio.create_task(_security_events_loop(app))
     # Optional worker processes for the deterministic investigation (ANALYSIS_WORKER_PROCESSES, default 0 = off). Started in the background so
     # the 2 to 3 s warm-up never delays startup; start_pool logs and returns on failure, so the app starts either way.

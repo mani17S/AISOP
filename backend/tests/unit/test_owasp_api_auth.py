@@ -237,3 +237,18 @@ async def test_unknown_prefixes_stop_being_looked_up_once_an_address_is_locked(d
         assert throttle.probe_retry_after(address) > 0
         # the genuine key, already known, is unaffected by that budget
         assert (await c.get(CASES, headers=from_ip(address, token))).status_code == 200
+
+
+# After a restart the throttle knows no prefixes yet. Without warming, a bad tab locking the shared local address
+# could make a valid but not-yet-used key fail the probe budget (seen 2026-11-30). Warming loads the non-secret prefixes.
+@pytest.mark.anyio
+async def test_warming_marks_existing_prefixes_known_so_valid_keys_skip_the_probe_budget(db_session):
+    from app.core.auth import warm_known_prefixes
+    from app.core.auth_throttle import AuthFailureThrottle
+
+    await seed_analyst_with_token(db_session, prefix="warm1", username="warm1", global_role="security_admin")
+    throttle = AuthFailureThrottle()
+    loaded = await warm_known_prefixes(throttle, db_session)
+    assert loaded >= 1
+    assert throttle.is_prefix_known(hashlib.md5(b"warm1").hexdigest()[:16])
+    assert not throttle.is_prefix_known("0123456789abcdef")
