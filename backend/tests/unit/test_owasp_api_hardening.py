@@ -84,6 +84,11 @@ CASE_ROUTE_BODIES: dict[tuple[str, str], object] = {
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/export"): None,
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/history"): None,
     ("GET", "/api/v1/cases/{case_id}/detections/candidates"): None,
+    ("POST", "/api/v1/cases/{case_id}/evidence/integrity-check"): None,
+    ("GET", "/api/v1/cases/{case_id}/evidence/integrity-check"): None,
+    ("POST", "/api/v1/cases/{case_id}/detections/review"): {"rule_sha256": "a" * 64, "decision": "approved",
+                                                          "investigation_id": "00000000-0000-0000-0000-000000000001", "evidence_fingerprint": "a" * 64},
+    ("GET", "/api/v1/cases/{case_id}/detections/{rule_sha256}/export"): None,
     ("POST", "/api/v1/cases/{case_id}/investigations/multisource/stress-test"): None,
     ("POST", "/api/v1/cases/{case_id}/investigations/multisource/review"): {"decision": "approve", "evidence_fingerprint": "a" * 64, "investigation_id": "00000000-0000-0000-0000-000000000001"},
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/{section}"): None,
@@ -140,7 +145,7 @@ async def test_api1_unassigned_and_nonexistent_cases_are_indistinguishable_on_ev
             middleware.kwargs["enabled"] = False
     async with client_for(app_instance) as c:
         for (method, template), body in CASE_ROUTE_BODIES.items():
-            path = template.replace("{section}", "status")
+            path = template.replace("{section}", "status").replace("{rule_sha256}", "a" * 64)
             real = await c.request(method, path.format(case_id=case.id), json=body, headers=bearer(tok))
             ghost = await c.request(method, path.format(case_id=uuid.uuid4()), json=body, headers=bearer(tok))
             assert real.status_code == 404, f"{role} {method} {template} -> {real.status_code}"

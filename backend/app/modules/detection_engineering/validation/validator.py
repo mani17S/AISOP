@@ -135,6 +135,7 @@ def validate_rule(rule: Any) -> dict[str, Any]:
         errors.append("detection has no selection")
     if len(condition) > MAX_CONDITION_CHARS:
         errors.append("condition is too long")
+        return {"passed": False, "errors": errors, "unsupported_fields": unsupported}
     for name, sel in selections.items():
         if not isinstance(sel, dict) or not sel:
             errors.append(f"selection {name!r} must be a non-empty mapping")
@@ -151,7 +152,7 @@ def validate_rule(rule: Any) -> dict[str, Any]:
                 errors.append(f"selection {name!r} field {field!r} needs non-empty string values")
     try:
         _parse_condition(condition, set(selections))
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         errors.append(f"condition: {exc}")
     for field in unsupported:
         errors.append(f"UNSUPPORTED_TELEMETRY_FIELD: {field}")

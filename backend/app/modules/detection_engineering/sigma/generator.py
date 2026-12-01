@@ -11,6 +11,7 @@ assessment. Nothing is stored, approved or deployed here; level is never inferre
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from typing import Any, Optional
 
@@ -22,6 +23,14 @@ GENERATOR_VERSION = "de-templates-v1"
 _NAMESPACE = uuid.UUID("6f4b1b9e-2d8a-4f0e-9c1a-0a15e0de0012")
 NOT_EFFECTIVENESS = ("Tested only against the examples shown. A valid, passing rule is not a proven one: "
                      "this is not a measured false-positive or detection rate.")
+_DOMAIN_RE = re.compile(r"^[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})+$")  # no wildcard, escape or other Sigma metacharacter
+# Shared or public hosting: an indicator rule on these would match routine traffic of many unrelated owners.
+SHARED_HOSTING = ("google.com", "googleusercontent.com", "amazonaws.com", "cloudfront.net", "azurewebsites.net", "windows.net",
+                  "sharepoint.com", "onedrive.live.com", "dropbox.com", "github.io", "githubusercontent.com", "blogspot.com",
+                  "wordpress.com", "netlify.app", "vercel.app", "pages.dev", "workers.dev", "herokuapp.com", "firebaseapp.com",
+                  "web.app", "appspot.com", "notion.site", "box.com", "wetransfer.com")
+_PUBLIC_SUFFIX_PAIRS = frozenset({"co.uk", "com.au", "co.in", "co.jp", "com.br", "org.uk", "ac.uk", "gov.uk", "co.nz", "co.za"})
+
 USER_WRITABLE = ("\\downloads\\", "\\appdata\\local\\temp\\", "\\appdata\\roaming\\", "\\users\\public\\", "\\desktop\\")
 
 ABSTAIN_TEXT = {
@@ -33,6 +42,7 @@ ABSTAIN_TEXT = {
     "LOGSOURCE_NOT_CATALOGUED": "The log format for this finding is not yet in the AISOP field catalogue.",
     "NO_PORTABLE_DISCRIMINATOR": "Nothing in the evidence separates this from routine activity except one-off values unique to this machine.",
     "NO_TEMPLATE": "No rule template exists for this finding yet.",
+    "SHARED_HOSTING_DOMAIN": "The domain is on shared or public hosting used by many unrelated owners, so an indicator rule would match routine traffic.",
 }
 _ABSTAIN_BY_RULE = {
     "MAP-T1566.001-ATTACHMENT-ON-HOST": "IOC_HASH_ONLY",
@@ -90,7 +100,7 @@ def _registry_candidate(case_id: str, mapping: Any, evidence: list[Any], inciden
             "selection_image": {"Image|contains": folder_shown},
             "condition": "selection_key and selection_image",
         },
-        falsepositives=["Legitimate installers or updaters started from Downloads that register themselves at logon"],
+        falsepositives=[f"Legitimate installers or updaters started from {folder_shown.strip(chr(92))} that register themselves at logon"],
     )
     tests = [
         {"name": "Observed in this case", "kind": "positive", "from_evidence": True,
@@ -113,6 +123,10 @@ def _domain_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_
     if dns is None:
         return None, "NO_TEMPLATE"
     domain = str(dns.attributes["query"]).strip().lower().rstrip(".")
+    if not _DOMAIN_RE.match(domain) or domain in _PUBLIC_SUFFIX_PAIRS:
+        return None, "NO_PORTABLE_DISCRIMINATOR"
+    if any(domain == h or domain.endswith("." + h) for h in SHARED_HOSTING):
+        return None, "SHARED_HOSTING_DOMAIN"
     rule = _rule(
         case_id, mapping,
         title=f"DNS Lookup of Phishing Domain {domain}",
@@ -131,6 +145,8 @@ def _domain_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_
         {"name": "Subdomain of the same domain", "kind": "positive", "from_evidence": False, "event": {"query": "cdn." + domain}},
         {"name": "Unrelated popular domain", "kind": "negative", "from_evidence": False, "event": {"query": "www.microsoft.com"}},
         {"name": "Look-alike that only ends the same way", "kind": "negative", "from_evidence": False, "event": {"query": "not" + domain}},
+        {"name": "Sibling under the same parent domain", "kind": "negative", "from_evidence": False,
+         "event": {"query": "other-site." + domain.split(".", 1)[1] if domain.count(".") >= 2 else "other-site." + domain.rsplit(".", 1)[-1]}},
     ]
     return {"rule": rule, "tests": tests, "behaviour": "domain_indicator", "indicator": True, "evidence": [dns], "victim_values": []}, None
 
@@ -176,15 +192,13 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
     """Candidates and abstentions for every rule-matched finding of a deterministic investigation result."""
     candidates: list[dict[str, Any]] = []
     abstentions: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    seen_rules: set[str] = set()
+    seen_abstentions: set[tuple[str, str]] = set()
     for index, analysis in enumerate(result.incidents):
         verdict = analysis.assessment.verdict.value
         reasons = list(analysis.assessment.reason_codes)
         by_key = {o.key: o for o in analysis.observations}
         for mapping in analysis.mitre:
-            if mapping.rule_id in seen:
-                continue
-            seen.add(mapping.rule_id)
             finding = {"incident": index + 1, "technique_id": mapping.technique_id, "technique_name": mapping.technique_name,
                        "rule_id": mapping.rule_id, "verdict": verdict}
             code = eligibility(verdict, reasons) or _ABSTAIN_BY_RULE.get(mapping.rule_id)
@@ -197,10 +211,15 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
                     evidence = [by_key[k] for k in mapping.evidence_keys if k in by_key]
                     built, code = template(case_id, mapping, evidence, list(analysis.observations))
             if built is None:
-                abstentions.append({**finding, "reason_code": code, "explanation": ABSTAIN_TEXT[code]})
+                if (mapping.rule_id, code) not in seen_abstentions:
+                    seen_abstentions.add((mapping.rule_id, code))
+                    abstentions.append({**finding, "reason_code": code, "explanation": ABSTAIN_TEXT[code]})
                 continue
             rule = built["rule"]
             text = serialize(rule)
+            if text in seen_rules:
+                continue
+            seen_rules.add(text)
             validation = validate_rule(yaml.safe_load(text))
             tests = []
             for t in built["tests"]:

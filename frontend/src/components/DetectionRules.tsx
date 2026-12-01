@@ -5,7 +5,7 @@
  */
 import React, { useState } from 'react';
 import { api } from '../services/api';
-import { DetectionCandidate, DetectionCandidates } from '../types';
+import { DetectionCandidate, DetectionCandidates, DetectionReview } from '../types';
 
 const BAND_TEXT: Record<string, string> = {
   LOWER_RISK_UNMEASURED: 'Lower risk (not measured)',
@@ -13,12 +13,92 @@ const BAND_TEXT: Record<string, string> = {
   HIGH_RISK: 'High risk',
 };
 
-const Candidate: React.FC<{ c: DetectionCandidate }> = ({ c }) => (
+const REVIEW_TEXT: Record<string, string> = {
+  not_reviewed: 'Not reviewed. Only the case lead can approve a rule, and only an approved rule can be downloaded.',
+  approved: 'Approved by the case lead for the current evidence.',
+  rejected: 'Rejected by the case lead.',
+  stale: 'The investigation or its evidence changed after this decision, so it no longer applies. Review the rule again.',
+};
+
+export interface ReviewedRun { investigation_id: string; evidence_fingerprint: string }
+
+export const RuleReview: React.FC<{
+  caseId: string; c: DetectionCandidate; canReview: boolean; run: ReviewedRun; onReviewed?: (r: DetectionReview) => void;
+}> = ({ caseId, c, canReview, run, onReviewed }) => {
+  const [review, setReview] = useState<DetectionReview | undefined>(c.review);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const state = review?.state ?? 'not_reviewed';
+
+  const submit = async (decision: 'approved' | 'rejected') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.reviewDetectionRule(caseId, { rule_sha256: c.rule_sha256, decision, note: note.trim() || undefined, ...run });
+      setReview(updated);
+      onReviewed?.(updated);
+      setNote('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The decision could not be recorded.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api.exportDetectionRule(caseId, c.rule_sha256);
+      const url = URL.createObjectURL(new Blob([out.sigma_yaml], { type: 'application/x-yaml' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = out.filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The rule could not be released.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rule-review" aria-label="Lead review of this rule">
+      <p role="status" className="case-verdict-meta">
+        <strong>Lead review:</strong> {REVIEW_TEXT[state]}
+        {review?.reviewed_by ? ` ${review.reviewed_by}` : ''}
+      </p>
+      {review?.note && <p className="case-verdict-meta">Note: {review.note}</p>}
+      {canReview && c.state === 'VALIDATED' && state !== 'approved' && (
+        <div className="rule-review-actions">
+          <label className="case-verdict-meta">
+            Note (optional)
+            <input className="input-field" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <button className="btn btn-primary" disabled={busy} onClick={() => void submit('approved')}>Approve this rule</button>
+          <button className="btn btn-secondary" disabled={busy} onClick={() => void submit('rejected')}>Reject</button>
+        </div>
+      )}
+      {state === 'approved' && (
+        <button className="btn btn-secondary" disabled={busy} onClick={() => void download()}>Download approved rule</button>
+      )}
+      {error && <div className="alert-box alert-error" role="alert">{error}</div>}
+    </div>
+  );
+};
+
+const Candidate: React.FC<{ c: DetectionCandidate; caseId: string; canReview: boolean; run: ReviewedRun }> = ({ c, caseId, canReview, run }) => {
+  const [reviewState, setReviewState] = useState(c.review?.state);
+  return (
   <article className="case-verdict" aria-label={`Candidate rule for ${c.technique_id}`}>
     <div className="case-verdict-head">
       <span className={`verdict-badge verdict-badge--${c.state === 'VALIDATED' ? 'sufficient' : 'insufficient'}`}>
         <span className="verdict-glyph" aria-hidden="true" />
-        {c.state === 'VALIDATED' ? 'Validated, not approved' : 'Draft: failed a check'}
+        {c.state !== 'VALIDATED' ? 'Draft: failed a check' : reviewState === 'approved' ? 'Validated and approved' : 'Validated, not approved'}
       </span>
       <strong>{c.rule.title}</strong>
     </div>
@@ -54,10 +134,13 @@ const Candidate: React.FC<{ c: DetectionCandidate }> = ({ c }) => (
       Built from {c.evidence.length} record{c.evidence.length === 1 ? '' : 's'}: {c.evidence.map((e) => `${e.evidence_type} (${e.source_system})`).join(', ')}.
       Rule limitation: {c.limitation}
     </p>
+    <RuleReview caseId={caseId} c={c} canReview={canReview} run={run} onReviewed={(r) => setReviewState(r.state)} />
   </article>
-);
+  );
+};
 
-export const DetectionRules: React.FC<{ caseId: string; initial?: DetectionCandidates }> = ({ caseId, initial }) => {
+/** ``isCaseLead``: the signed-in analyst leads this case. The server checks it again on every decision. */
+export const DetectionRules: React.FC<{ caseId: string; initial?: DetectionCandidates; isCaseLead?: boolean }> = ({ caseId, initial, isCaseLead = false }) => {
   const [data, setData] = useState<DetectionCandidates | null>(initial ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +176,10 @@ export const DetectionRules: React.FC<{ caseId: string; initial?: DetectionCandi
           {data.candidates.length === 0 && data.abstentions.length === 0 && (
             <p>This case has no detection-rule findings, so there is nothing to turn into a rule.</p>
           )}
-          {data.candidates.map((c) => <Candidate key={c.rule.id} c={c} />)}
+          {data.candidates.map((c) => (
+            <Candidate key={c.rule.id} c={c} caseId={caseId} canReview={isCaseLead}
+              run={{ investigation_id: data.investigation_id, evidence_fingerprint: data.evidence_fingerprint }} />
+          ))}
           {data.abstentions.length > 0 && (
             <section className="case-verdict" aria-labelledby="abstentions-title">
               <h3 id="abstentions-title">No rule written</h3>

@@ -36,6 +36,9 @@ from app.core.errors import RATE_LIMITED, build_body
 EXPENSIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("POST", re.compile(r"^/api/v1/cases/[^/]+/(investigations/synthesize|synthesize|reports/synthesize|investigations/multisource|investigations/multisource/stress-test)/?$")),
     ("GET", re.compile(r"^/api/v1/cases/[^/]+/reports/export/?$")),
+    ("GET", re.compile(r"^/api/v1/cases/[^/]+/detections/candidates/?$")),
+    ("POST", re.compile(r"^/api/v1/cases/[^/]+/detections/review/?$")),
+    ("POST", re.compile(r"^/api/v1/cases/[^/]+/evidence/integrity-check/?$")),
 )
 
 #: A credentialed client is also charged to an aggregate per-address bucket this many times larger than its own, so

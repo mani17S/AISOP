@@ -3625,3 +3625,23 @@ body {
   border: 1px solid var(--line-default, var(--border-color));
   border-radius: var(--radius-control, 6px);
 }
+
+.rule-review {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-hairline, var(--border-subtle));
+}
+
+.rule-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.rule-review-actions label {
+  display: grid;
+  gap: 4px;
+  min-width: 260px;
+}

@@ -71,11 +71,12 @@ def test_a_hostile_evidence_value_cannot_change_the_rule_structure():
         attributes = {"query": "evil.test\ncondition: 'true'\ndetection: {}"}
     class Mapping:
         rule_id, technique_id, tactics = "MAP-T1566.002-LINK-THEN-DNS", "T1566.002", ("initial-access",)
-    built, _ = _domain_candidate("c", Mapping, [Obs()], [])
-    loaded = yaml.safe_load(serialize(built["rule"]))
-    assert loaded == built["rule"]
-    assert loaded["detection"]["condition"] == "selection_exact or selection_subdomain"
-
+    built, code = _domain_candidate("c", Mapping, [Obs()], [])
+    assert built is None and code == "NO_PORTABLE_DISCRIMINATOR"  # such a value never reaches a rule
+    rule = _rule(sel={"query": "x"}, condition="sel")
+    rule["title"] = "x\ncondition: 'true'\ndetection: {}"
+    loaded = yaml.safe_load(serialize(rule))
+    assert loaded == rule and loaded["detection"]["condition"] == "sel"  # and the writer escapes any text it is given
 
 def test_matcher_modifiers_lists_and_conditions():
     rule = _rule(sel_a={"query|endswith": [".bad.test", ".worse.test"]}, sel_b={"query": "x.bad.test"},
@@ -116,3 +117,64 @@ async def test_endpoint_requires_a_current_investigation_and_hides_the_case_from
         assert (await client.post(f"{base}/evidence/domain", headers=bearer(token), json={"records": records[5:]})).status_code == 201
         assert (await client.get(url, headers=bearer(token))).status_code == 409  # evidence changed: re-run first
         assert (await other_client.get(url, headers=bearer(other_token))).status_code == 404
+
+
+def _dns_rule(query):
+    class Obs:
+        evidence_type = "network.dns"
+        attributes = {"query": query}
+    class Mapping:
+        rule_id, technique_id, tactics = "MAP-T1566.002-LINK-THEN-DNS", "T1566.002", ("initial-access",)
+    return _domain_candidate("c", Mapping, [Obs()], [])
+
+
+@pytest.mark.parametrize("query", ["*.*", "evil.*", "?.?", "a\\b.test", "localhost", "co.uk"])
+def test_wildcards_escapes_and_bare_suffixes_never_become_an_indicator_rule(query):
+    built, code = _dns_rule(query)
+    assert built is None and code == "NO_PORTABLE_DISCRIMINATOR"
+
+
+@pytest.mark.parametrize("query", ["docs.google.com", "files.s3.amazonaws.com", "evil.github.io", "x.sharepoint.com"])
+def test_shared_hosting_domains_get_no_indicator_rule(query):
+    built, code = _dns_rule(query)
+    assert built is None and code == "SHARED_HOSTING_DOMAIN"
+
+
+def test_a_domain_rule_has_a_sibling_negative_test():
+    built, _ = _dns_rule("pay.invoice-portal.test")
+    names = [t["name"] for t in built["tests"]]
+    assert "Sibling under the same parent domain" in names
+
+
+def test_each_distinct_finding_value_gets_its_own_outcome():
+    from app.modules.detection_engineering.sigma.generator import detection_candidates as build
+    class Verdict:
+        def __init__(self, v):
+            self.value = v
+    class Assessment:
+        def __init__(self, v):
+            self.verdict, self.reason_codes = Verdict(v), []
+    class Mapping:
+        rule_id, technique_id, technique_name, tactics, limitation = "MAP-T1566.002-LINK-THEN-DNS", "T1566.002", "Link", ("initial-access",), "x"
+        def __init__(self, key):
+            self.evidence_keys = (key,)
+    class Obs:
+        evidence_type, source_system, raw_sha256 = "network.dns", "resolver", "h"
+        def __init__(self, key, query):
+            self.key, self.attributes = key, {"query": query}
+    class Incident:
+        def __init__(self, verdict, key, query):
+            self.assessment, self.observations, self.mitre = Assessment(verdict), [Obs(key, query)], [Mapping(key)]
+    class Result:
+        incidents = [Incident("insufficient", "k1", "a.test"), Incident("sufficient", "k2", "evil.test")]
+    out = build("c", Result())
+    assert [c["rule"]["detection"]["selection_exact"]["query"] for c in out["candidates"]] == ["evil.test"]
+    assert [a["reason_code"] for a in out["abstentions"]] == ["INSUFFICIENT_EVIDENCE"]
+
+
+def test_an_over_long_or_deeply_nested_condition_is_an_error_not_a_crash():
+    deep = _rule(s={"query": "x"}, condition="(" * 5000 + "s" + ")" * 5000)
+    assert not validate_rule(deep)["passed"]
+    negated = _rule(s={"query": "x"}, condition="not " * 5000 + "s")
+    assert not validate_rule(negated)["passed"]
+

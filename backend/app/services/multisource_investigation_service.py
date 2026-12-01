@@ -46,6 +46,13 @@ from app.models.analyst import Analyst
 from app.models.case import CaseAssignmentModel, CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
 from app.services.verdict_history import describe_history
+from app.services.detection_review import (
+    DETECTION_EXPORT_ACTION,
+    DETECTION_REVIEW_ACTION,
+    approved_bytes,
+    clean_note,
+    review_state,
+)
 from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_rationale
 from app.modules.correlation.mitre import MAPPING_VERSION
 from app.modules.correlation.report import REASON_EXPLANATIONS
@@ -126,6 +133,10 @@ class ExportNotApproved(MultiSourceError):
     """The export is released only for a result the case lead has approved and whose evidence has not changed since."""
 
     code = "export_requires_approval"
+
+
+class RuleNotValidated(MultiSourceError):
+    pass
 
 
 class InvestigationMismatch(MultiSourceError):
@@ -375,7 +386,85 @@ class MultiSourceInvestigationService:
         return True, {**payload, "reused": False, "investigation_id": str(run_id)}
 
     # ── retrieval ───────────────────────────────────────────────────────────
+    async def _detection_reviews(self, session: AsyncSession, case_id: uuid.UUID) -> list[dict[str, Any]]:
+        rows = (await session.execute(
+            select(CaseAuditEventModel)
+            .where(CaseAuditEventModel.case_id == case_id, CaseAuditEventModel.action == DETECTION_REVIEW_ACTION)
+            .order_by(CaseAuditEventModel.created_at.desc())
+            .limit(200)
+        )).scalars().all()
+        return [{**(r.details or {}), "actor": r.actor_username, "created_at": _iso(r.created_at)} for r in rows]
+
     async def detection_candidates(self, *, session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any]:
+        """Candidates (each with the lead's review state for that exact rule text) and abstentions for the case."""
+        out = await self._detection_payload(session, case_id)
+        reviews = await self._detection_reviews(session, case_id)
+        for c in out["candidates"]:
+            c["review"] = review_state(reviews, c["rule_sha256"], out["investigation_id"], out["evidence_fingerprint"])
+        return out
+
+    async def review_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst,
+                               rule_sha256: str, decision: str, note: Optional[str],
+                               investigation_id: uuid.UUID, evidence_fingerprint: str) -> dict[str, Any]:
+        """The case lead's decision on one exact candidate rule text (ADR-012 DE-5). Append-only audit row."""
+        case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
+        if case is None:
+            raise CaseNotFound("Case not found or access denied.")
+        if case.status in (CaseStatus.CLOSED.value, CaseStatus.ARCHIVED.value):
+            raise CaseClosed("The case is closed or archived; it can no longer be reviewed.")
+        out = await self._detection_payload(session, case_id)
+        if str(investigation_id) != out["investigation_id"] or evidence_fingerprint != out["evidence_fingerprint"]:
+            raise InvestigationMismatch("The investigation or its evidence changed; reload the candidates and review again.")
+        cand = next((c for c in out["candidates"] if c["rule_sha256"] == rule_sha256), None)
+        if cand is None:
+            raise InvestigationMismatch("That rule is not a current candidate; reload the candidates and review again.")
+        if cand["state"] != "VALIDATED":
+            raise RuleNotValidated("Only a rule that passed every validation and test can be reviewed.")
+        session.add(CaseAuditEventModel(
+            id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
+            action=DETECTION_REVIEW_ACTION,
+            details={"rule_sha256": rule_sha256, "rule_id": cand["rule"]["id"], "technique_id": cand["technique_id"],
+                     "decision": decision, "note": clean_note(note), "sigma_yaml": cand["sigma_yaml"],
+                     "investigation_audit_id": out["investigation_id"], "evidence_fingerprint": out["evidence_fingerprint"]},
+            created_at=datetime.now(timezone.utc),
+        ))
+        try:
+            await session.commit()
+        except Exception as exc:  # noqa: BLE001
+            await session.rollback()
+            svc_logger.error("Detection review audit write failed", error_type=type(exc).__name__)
+            raise PersistenceFailed("Audit logging failed; the review was not stored.") from None
+        return review_state(await self._detection_reviews(session, case_id), rule_sha256, out["investigation_id"], out["evidence_fingerprint"])
+
+    async def export_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, rule_sha256: str) -> dict[str, Any]:
+        """The exact approved rule bytes, only while the approval covers the current run and evidence. Audited."""
+        latest = await self._latest(session, case_id)
+        if latest is None:
+            raise NoInvestigation("No multi-source investigation has been started for this case.")
+        stored = latest.details or {}
+        fingerprint = stored.get("evidence_fingerprint")
+        current = self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), bool(stored.get("use_llm")))
+        reviews = await self._detection_reviews(session, case_id)
+        state = review_state(reviews, rule_sha256, str(latest.id), fingerprint)
+        mine = next((r for r in reviews if r.get("rule_sha256") == rule_sha256), None)
+        text = approved_bytes(mine) if mine else None
+        if current != fingerprint or state["state"] != "approved" or text is None:
+            raise ExportNotApproved("Export refused: the case lead has not approved this rule for the current evidence.")
+        session.add(CaseAuditEventModel(
+            id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
+            action=DETECTION_EXPORT_ACTION, details={"rule_sha256": rule_sha256, "investigation_audit_id": str(latest.id)},
+            created_at=datetime.now(timezone.utc),
+        ))
+        try:
+            await session.commit()
+        except Exception as exc:  # noqa: BLE001
+            await session.rollback()
+            svc_logger.error("Detection export audit write failed", error_type=type(exc).__name__)
+            raise PersistenceFailed("Audit logging failed; the rule was not released.") from None
+        return {"filename": f"aisop-{str(mine.get('technique_id', 'rule')).lower()}-{rule_sha256[:12]}.yml", "sigma_yaml": text,
+                "rule_sha256": rule_sha256, "approved_by": state["reviewed_by"], "approved_at": state["reviewed_at"]}
+
+    async def _detection_payload(self, session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any]:
         """
         Candidate Sigma rules and abstentions for the case (ADR-012). Only from a stored, current investigation: the
         observations are re-derived from the preserved raw records by the same deterministic analysis. Nothing is stored.
@@ -396,7 +485,8 @@ class MultiSourceInvestigationService:
         await session.rollback()  # no connection is held while the analysis runs
         from app.modules.correlation.workflow import analyze
         result = await asyncio.to_thread(analyze, records, digests=digests, event_keys=keys)
-        return {"investigation_id": investigation_id, **build_detection_candidates(str(case_id), result)}
+        return {"investigation_id": investigation_id, "evidence_fingerprint": stored.get("evidence_fingerprint"),
+                **build_detection_candidates(str(case_id), result)}
 
     async def verdict_history(self, *, session: AsyncSession, case_id: uuid.UUID, limit: int = 20) -> dict[str, Any]:
         """How the case verdict moved across its most recent stored runs, and why (a diff of stored runs; nothing recomputed)."""

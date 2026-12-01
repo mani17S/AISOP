@@ -87,9 +87,16 @@ from app.schemas.query import (
     SanitizedNormalizedEventSummary,
 )
 from app.schemas.report import InvestigationReportBundle, ReportExportResponse
-from app.schemas.multisource import DomainEvidenceImportRequest, MultiSourceInvestigationRequest, MultiSourceReviewRequest, MultiSourceSection
+from app.schemas.multisource import (
+    DetectionReviewRequest,
+    DomainEvidenceImportRequest,
+    MultiSourceInvestigationRequest,
+    MultiSourceReviewRequest,
+    MultiSourceSection,
+)
 from app.services.domain_evidence_service import DomainEvidenceService, ImportTooLarge
 from app.services.case_service import CaseService
+from app.services.evidence_integrity import check_case_integrity, integrity_history
 from app.services.multisource_investigation_service import (
     CaseClosed,
     CaseNotFound,
@@ -97,6 +104,7 @@ from app.services.multisource_investigation_service import (
     EvidenceTooLarge,
     ExportNotApproved,
     InvestigationMismatch,
+    RuleNotValidated,
     MultiSourceError,
     MultiSourceInvestigationService,
     NoInvestigation,
@@ -462,6 +470,7 @@ _MULTISOURCE_HTTP = {
     NoInvestigation: (status.HTTP_404_NOT_FOUND, "No multi-source investigation has been started for this case."),
     InvestigationMismatch: (status.HTTP_409_CONFLICT, "The investigation or its evidence changed; reload it and review the current result."),
     ExportNotApproved: (status.HTTP_409_CONFLICT, "Export refused: the case lead has not approved the current result."),
+    RuleNotValidated: (status.HTTP_409_CONFLICT, "Only a rule that passed every validation and test can be reviewed."),
 }
 
 
@@ -581,6 +590,69 @@ async def detection_rule_candidates(
 ) -> dict[str, Any]:
     try:
         return await MultiSourceInvestigationService().detection_candidates(session=session, case_id=case_id)
+    except MultiSourceError as exc:
+        raise _multisource_http_error(exc)
+
+
+@router.post(
+    "/{case_id}/evidence/integrity-check",
+    summary="Recompute the SHA-256 of every preserved raw record in the case and compare with the digest recorded at ingestion",
+)
+async def check_evidence_integrity(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    """Each check is written to the case audit log (who, when, counts, failing record ids). Raw content is never returned."""
+    return await check_case_integrity(session, case_id, analyst.analyst_id, analyst.username)
+
+
+@router.get(
+    "/{case_id}/evidence/integrity-check",
+    summary="Past evidence integrity checks for the case, newest first",
+)
+async def evidence_integrity_history(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.VIEWER, CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    return {"checks": await integrity_history(session, case_id)}
+
+
+@router.post(
+    "/{case_id}/detections/review",
+    summary="Record the case lead's decision on one exact candidate detection rule (ADR-012 DE-5)",
+)
+async def review_detection_rule(
+    request: DetectionReviewRequest,
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.LEAD)),
+    analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    try:
+        return await MultiSourceInvestigationService().review_detection(
+            session=session, case_id=case_id, actor=analyst, rule_sha256=request.rule_sha256, decision=request.decision, note=request.note,
+            investigation_id=request.investigation_id, evidence_fingerprint=request.evidence_fingerprint,
+        )
+    except MultiSourceError as exc:
+        raise _multisource_http_error(exc)
+
+
+@router.get(
+    "/{case_id}/detections/{rule_sha256}/export",
+    summary="Download the exact rule text the case lead approved (refused otherwise; audited)",
+)
+async def export_detection_rule(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    rule_sha256: str = Path(..., min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    try:
+        return await MultiSourceInvestigationService().export_detection(session=session, case_id=case_id, actor=analyst, rule_sha256=rule_sha256)
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
 

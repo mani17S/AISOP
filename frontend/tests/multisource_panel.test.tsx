@@ -15,10 +15,11 @@ import { VerificationNote } from '../src/components/VerificationNote';
 import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
-import { DetectionRules } from '../src/components/DetectionRules';
+import { DetectionRules, RuleReview } from '../src/components/DetectionRules';
 import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
+import { EvidenceIntegrity } from '../src/components/EvidenceIntegrity';
 import { ClaimVerification, ClaimVerificationOutcome, MultiSourceClaim, MultiSourceInvestigation, MultiSourceRationale, MultiSourceSufficiency } from '../src/types';
 
 const suff = (verdict: 'sufficient' | 'limited' | 'insufficient', codes: string[] = []): MultiSourceSufficiency => ({
@@ -584,7 +585,7 @@ describe('Verdict history', () => {
 
 describe('Detection rules tab', () => {
   const data = {
-    investigation_id: 'i', schema: 'detection-candidates-v1', generator: 'de-templates-v1', statement: 'Tested only against the examples shown.',
+    investigation_id: 'i', evidence_fingerprint: 'f'.repeat(64), schema: 'detection-candidates-v1', generator: 'de-templates-v1', statement: 'Tested only against the examples shown.',
     candidates: [{
       incident: 1, technique_id: 'T1566.002', technique_name: 'Phishing: Spearphishing Link', rule_id: 'R', verdict: 'sufficient',
       behaviour: 'domain_indicator', indicator_rule: true, state: 'VALIDATED' as const,
@@ -600,7 +601,7 @@ describe('Detection rules tab', () => {
   };
 
   it('shows each candidate with its tests, risk and limits, and each refusal with its reason, escaped', () => {
-    const html = renderToStaticMarkup(<DetectionRules caseId="c" initial={data} />);
+    const html = renderToStaticMarkup(<AuthProvider><DetectionRules caseId="c" initial={data} /></AuthProvider>);
     for (const t of ['Validated, not approved', 'Should match', 'Should not match', '(from the case records)', 'Indicator rule',
                      'No rule written', 'T1055', 'Tested only against the examples shown.']) {
       assert.ok(html.includes(t), t);
@@ -609,7 +610,65 @@ describe('Detection rules tab', () => {
   });
 
   it('offers only the button before a run', () => {
-    const html = renderToStaticMarkup(<DetectionRules caseId="c" />);
+    const html = renderToStaticMarkup(<AuthProvider><DetectionRules caseId="c" /></AuthProvider>);
     assert.ok(html.includes('Generate candidate rules') && !html.includes('No rule written'));
+  });
+});
+
+describe('Detection rule review', () => {
+  const base = {
+    incident: 1, technique_id: 'T1547.001', technique_name: 'Registry Run Keys', rule_id: 'R', verdict: 'sufficient', behaviour: 'registry_persistence',
+    indicator_rule: false, state: 'VALIDATED' as const, rule: { id: 'r', title: 'Run key' }, sigma_yaml: 'title: x', rule_sha256: 'a'.repeat(64),
+    validation: { passed: true, errors: [], unsupported_fields: [] }, tests: [],
+    false_positive_assessment: { band: 'LOWER_RISK_UNMEASURED', risks: [], benign_examples_tried: 0, benign_examples_matched: 0, statement: '' },
+    evidence: [], limitation: 'x',
+  };
+
+  it('offers approval only to a reviewer, and download only once approved', () => {
+    const notReviewed = { ...base, review: { state: 'not_reviewed' as const, decision: null, reviewed_by: null, reviewed_at: null, note: null } };
+    const run = { investigation_id: 'i', evidence_fingerprint: 'f'.repeat(64) };
+    const lead = renderToStaticMarkup(<RuleReview caseId="c" c={notReviewed} canReview run={run} />);
+    assert.ok(lead.includes('Approve this rule') && !lead.includes('Download approved rule'));
+    const viewer = renderToStaticMarkup(<RuleReview caseId="c" c={notReviewed} canReview={false} run={run} />);
+    assert.ok(!viewer.includes('Approve this rule') && viewer.includes('Only the case lead can approve'));
+    const approved = { ...base, review: { state: 'approved' as const, decision: 'approved' as const, reviewed_by: 'viva_lead', reviewed_at: 't', note: '<b>ok</b>' } };
+    const done = renderToStaticMarkup(<RuleReview caseId="c" c={approved} canReview run={run} />);
+    assert.ok(done.includes('Download approved rule') && !done.includes('Approve this rule') && !done.includes('<b>ok</b>'));
+  });
+
+  it('says plainly when the evidence changed after the decision', () => {
+    const stale = { ...base, review: { state: 'stale' as const, decision: 'approved' as const, reviewed_by: 'viva_lead', reviewed_at: 't', note: null } };
+    const html = renderToStaticMarkup(<RuleReview caseId="c" c={stale} canReview run={{ investigation_id: 'i', evidence_fingerprint: 'f'.repeat(64) }} />);
+    assert.ok(html.includes('no longer applies') && !html.includes('Download approved rule'));
+  });
+});
+
+describe('Evidence integrity check', () => {
+  const base = { schema: 'evidence-integrity-v2', checked_at: '2026-12-02T10:00:00Z', checked_by: 'viva_analyst', records: 3, truncated: false,
+    limitation: 'Nothing here shows whether the source itself was truthful.',
+    anchor: { status: 'matches' as const, investigation_id: 'i', investigated_at: '2026-12-02T09:00:00Z' } };
+
+  it('reports all records unchanged, with the limitation and past checks', () => {
+    const html = renderToStaticMarkup(<EvidenceIntegrity caseId="c" initialResult={{ ...base, unchanged: 3, changed: [], missing: [] }}
+      initialHistory={[{ checked_at: '2026-12-02T10:00:00Z', checked_by: 'viva_analyst', records: 3, unchanged: 3, changed: 0, missing: 0 }]} />);
+    for (const t of ['All records unchanged', '3 of 3 unchanged since ingestion', 'source itself was truthful', 'Previous checks (1)', 'Matches the evidence fingerprint']) {
+      assert.ok(html.includes(t), t);
+    }
+  });
+
+  it('names each changed or missing record by its exhibit reference', () => {
+    const html = renderToStaticMarkup(<EvidenceIntegrity caseId="c" initialHistory={[]}
+      initialResult={{ ...base, unchanged: 1, changed: ['9a1b2c3d-0000-0000-0000-000000000000'], missing: ['5e6f7a8b-0000-0000-0000-000000000000'] }} />);
+    assert.ok(html.includes('2 records failed') && html.includes('9a1b2c3d') && html.includes('title="5e6f7a8b-0000-0000-0000-000000000000"'));
+  });
+
+  it('never says all unchanged when only part was checked, and flags a differing fingerprint', () => {
+    const part = renderToStaticMarkup(<EvidenceIntegrity caseId="c" initialHistory={[]}
+      initialResult={{ ...base, records: 5000, unchanged: 5000, changed: [], missing: [], truncated: true,
+        anchor: { status: 'not_checked_truncated' as const, investigation_id: 'i', investigated_at: null } }} />);
+    assert.ok(part.includes('First 5,000 unchanged, the rest not checked') && !part.includes('All records unchanged'));
+    const differs = renderToStaticMarkup(<EvidenceIntegrity caseId="c" initialHistory={[]}
+      initialResult={{ ...base, unchanged: 3, changed: [], missing: [], anchor: { status: 'differs' as const, investigation_id: 'i', investigated_at: null } }} />);
+    assert.ok(differs.includes('fingerprint differs') && differs.includes('a record and its digest were rewritten'));
   });
 });

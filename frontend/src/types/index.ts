@@ -905,13 +905,47 @@ export interface DetectionCandidate {
   false_positive_assessment: { band: string; risks: string[]; benign_examples_tried: number; benign_examples_matched: number; statement: string };
   evidence: { evidence_id: string; evidence_type: string; source_system: string; raw_sha256: string }[];
   limitation: string;
+  review?: DetectionReview;
+}
+
+export interface DetectionReview {
+  state: 'not_reviewed' | 'approved' | 'rejected' | 'stale';
+  decision: 'approved' | 'rejected' | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  note: string | null;
 }
 
 export interface DetectionCandidates {
   investigation_id: string;
+  evidence_fingerprint: string;
   schema: string;
   generator: string;
   candidates: DetectionCandidate[];
   abstentions: { incident: number; technique_id: string; technique_name: string; rule_id: string; verdict: string; reason_code: string; explanation: string }[];
   statement: string;
+}
+
+export interface IntegrityCheck {
+  schema: string;
+  checked_at: string;
+  checked_by: string | null;
+  records: number;
+  unchanged: number;
+  changed: string[];
+  missing: string[];
+  truncated: boolean;
+  anchor: { status: 'matches' | 'differs' | 'no_investigation' | 'not_checked_truncated'; investigation_id: string | null; investigated_at: string | null };
+  limitation: string;
+}
+
+export interface IntegrityHistoryItem {
+  checked_at: string | null;
+  checked_by: string | null;
+  records: number;
+  unchanged: number;
+  changed: number;
+  missing: number;
+  truncated?: boolean;
+  anchor?: string | null;
 }

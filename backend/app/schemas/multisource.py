@@ -65,3 +65,15 @@ class MultiSourceSection(StrEnum):
     REPORT = "report"
     GRAPH = "graph"        # ADR-011: entity graph, correlation rationale, TI context, analyst statements
     EVIDENCE = "evidence"  # ADR-011: per-record classification, source identity, time status, trust class
+
+
+class DetectionReviewRequest(BaseModel):
+    """Body of POST /cases/{case_id}/detections/review (case lead only, ADR-012 DE-5). Names the exact rule text by its SHA-256."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rule_sha256: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$", description="rule_sha256 of the candidate under review.")
+    investigation_id: uuid.UUID = Field(description="The investigation_id shown with the candidates under review.")
+    evidence_fingerprint: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$", description="The evidence_fingerprint shown with the candidates.")
+    decision: Literal["approved", "rejected"]
+    note: Optional[str] = Field(default=None, max_length=1000, description="Optional reviewer note (untrusted text; always shown escaped).")

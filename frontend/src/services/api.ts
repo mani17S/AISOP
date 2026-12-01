@@ -42,6 +42,9 @@ import {
   StressTestResult,
   VerdictHistoryRun,
   DetectionCandidates,
+  DetectionReview,
+  IntegrityCheck,
+  IntegrityHistoryItem,
 } from '../types';
 
 import { normalizeApiKey } from '../utils/apiKey';
@@ -357,6 +360,25 @@ class ApiClient {
   /** Candidate Sigma rules from the case evidence (ADR-012), each validated and tested, or a reasoned abstention. Read-only. */
   public async getDetectionCandidates(caseId: string): Promise<DetectionCandidates> {
     return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/candidates`);
+  }
+
+  /** Re-hash every preserved raw record in the case and compare with the digest recorded at ingestion. Audited. */
+  public async checkEvidenceIntegrity(caseId: string): Promise<IntegrityCheck> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/evidence/integrity-check`, { method: 'POST' });
+  }
+
+  public async getIntegrityHistory(caseId: string): Promise<{ checks: IntegrityHistoryItem[] }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/evidence/integrity-check`);
+  }
+
+  /** Case lead's decision on one exact candidate rule text (ADR-012 DE-5). */
+  public async reviewDetectionRule(caseId: string, body: { rule_sha256: string; decision: 'approved' | 'rejected'; note?: string; investigation_id: string; evidence_fingerprint: string }): Promise<DetectionReview> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/review`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /** The exact approved rule text. The server refuses (409) unless the case lead approved it for the current evidence. */
+  public async exportDetectionRule(caseId: string, ruleSha256: string): Promise<{ filename: string; sigma_yaml: string; rule_sha256: string }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/${encodeURIComponent(ruleSha256)}/export`);
   }
 
   /** How the case verdict moved between stored investigation runs, and why. Read-only. */

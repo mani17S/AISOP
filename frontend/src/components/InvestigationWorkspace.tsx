@@ -29,6 +29,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { AI_EXPLANATION_TIMEOUT_MS, AiRunStatus, MultiSourcePanel, useElapsedSeconds } from './MultiSourcePanel';
 import { DetectionRules } from './DetectionRules';
+import { EvidenceIntegrity } from './EvidenceIntegrity';
 import { runWithDeadline } from '../utils/deadline';
 import { Dialog } from './Dialog';
 import { AuditDetailsCell, AuditDetailsRow } from './AuditDetails';
@@ -68,7 +69,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
   initialActivity,
   initialCaseError,
 }) => {
-  const { canCloseCase, canSynthesizeReports } = useAuth();
+  const { canCloseCase, canSynthesizeReports, identity } = useAuth();
   const { zone } = useTimeZone();
 
   // Case detail state
@@ -517,7 +518,9 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
 
       <div role="tabpanel" id={tabPanelId(TAB_PREFIX)} aria-labelledby={tabButtonId(TAB_PREFIX, activeTab)}>
       {/* ── Tab 1: Evidence Panel ────────────────────────────────────────── */}
-      {activeTab === 'detections' && <DetectionRules caseId={caseId} />}
+      {activeTab === 'detections' && (
+        <DetectionRules caseId={caseId} isCaseLead={!!identity && !!caseDetail && caseDetail.lead_analyst_username === identity.username} />
+      )}
 
       {activeTab === 'multisource' && (
         <MultiSourcePanel caseId={caseId} caseClosed={caseDetail?.status === 'closed' || caseDetail?.status === 'archived'} onInvestigationChanged={() => void fetchCaseDetail(true)} />
@@ -525,6 +528,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
 
       {activeTab === 'evidence' && (
         <div>
+          <EvidenceIntegrity caseId={caseId} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <select
