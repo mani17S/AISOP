@@ -40,6 +40,7 @@ import {
   PaginatedResponse,
   ReportExportResponse,
   StressTestResult,
+  VerdictHistoryRun,
 } from '../types';
 
 import { normalizeApiKey } from '../utils/apiKey';
@@ -350,6 +351,11 @@ class ApiClient {
       `/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource`,
       { method: 'POST', body: JSON.stringify(params), signal }
     );
+  }
+
+  /** How the case verdict moved between stored investigation runs, and why. Read-only. */
+  public async getVerdictHistory(caseId: string): Promise<{ schema: string; limit: number; runs: VerdictHistoryRun[] }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/history`);
   }
 
   /** Which findings depend on which evidence source. Deterministic; nothing is stored. */

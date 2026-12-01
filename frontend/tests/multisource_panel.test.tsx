@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { VerificationNote } from '../src/components/VerificationNote';
 import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
+import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
 import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
@@ -541,5 +542,41 @@ describe('Case verdict at a glance', () => {
     const batch = { incidents: [], batch_sufficiency: suff('insufficient', [], []) } as never;
     assert.ok(renderToStaticMarkup(<CaseVerdictSummary data={batch} />).includes('No incident could be formed'));
     assert.strictEqual(renderToStaticMarkup(<CaseVerdictSummary data={{ incidents: [], batch_sufficiency: null } as never} />), '');
+  });
+});
+
+describe('Incident severity is labelled as source-reported, not as the conclusion', () => {
+  it('shows the reported severity with the rule tactics and points to the verdict', () => {
+    const src = readFileSync(new URL('../src/components/MultiSourcePanel.tsx', import.meta.url), 'utf8');
+    assert.ok(src.includes('Severity reported by the sources:'));
+    assert.ok(src.includes('Tactics matched by detection rules:'));
+    assert.ok(src.includes('The evidence verdict below, not this label, is the conclusion.'));
+  });
+});
+
+describe('Verdict history', () => {
+  const digest = (verdict: 'sufficient' | 'limited', records: number, sources: Record<string, number>, reasons: string[] = []) =>
+    ({ verdict, records, duplicates_collapsed: 0, contradictions: 0, sources, reasons, techniques: [], used_ai: false });
+  const later = {
+    investigation_id: 'r2', created_at: '2026-12-01T10:00:00Z', actor: 'viva_lead', verdict: 'limited' as const,
+    digest: digest('limited', 2, { 'idp-a': 1, 'idp-b': 1 }, ['CONTRADICTORY_EVIDENCE:outcome']),
+    change: { verdict: 'lower' as const, records_added: 1, records_removed: 0, sources_added: ['idp-b'], sources_removed: [],
+      reasons_added: ['CONTRADICTORY_EVIDENCE:outcome'], reasons_resolved: [], techniques_added: [], techniques_removed: [] },
+  };
+  const first = { investigation_id: 'r1', created_at: '2026-12-01T09:00:00Z', actor: 'viva_analyst', verdict: 'sufficient' as const,
+    digest: digest('sufficient', 1, { 'idp-a': 1 }), change: null };
+
+  it('explains a change in plain words from the stored difference', () => {
+    const text = explainChange(later, 'sufficient');
+    for (const t of ['Verdict fell from Sufficient to Limited.', '1 record added.', 'New source: idp-b.', 'Newly noted: contradictory evidence (outcome).']) {
+      assert.ok(text.includes(t), t);
+    }
+    assert.ok(explainChange(first, null).startsWith('First run: 1 record from 1 source.'));
+  });
+
+  it('lists runs newest first and stays hidden for a case investigated only once', () => {
+    const html = renderToStaticMarkup(<VerdictHistory caseId="c" initialRuns={[later, first]} />);
+    assert.ok(html.includes('How the verdict changed') && html.indexOf('viva_lead') < html.indexOf('viva_analyst'));
+    assert.strictEqual(renderToStaticMarkup(<VerdictHistory caseId="c" initialRuns={[first]} />), '');
   });
 });

@@ -39,6 +39,7 @@ import { EnrichmentView, AnalystStatementView, ContradictionView, GraphView, Dom
 import { ManagementSummary } from './ManagementSummary';
 import { StressTest } from './StressTest';
 import { CaseVerdictSummary } from './CaseVerdictSummary';
+import { VerdictHistory } from './VerdictHistory';
 
 const INSUFFICIENT_STYLE = {
   color: 'var(--severity-critical)',
@@ -391,13 +392,18 @@ export const IncidentView: React.FC<{ inc: MultiSourceIncident; index: number }>
   <section style={{ marginBottom: '28px' }} aria-label={`Incident ${index + 1}`}>
     <h3 style={{ marginBottom: '8px' }}>
       Incident {index + 1}{' '}
-      <span className={`badge badge-${inc.severity}`}>{inc.severity}</span>{' '}
       <span className="font-mono" style={{ fontSize: '12px' }}>{inc.incident_id.slice(0, 8)}</span>
     </h3>
     <div style={{ color: 'var(--text-secondary)', marginBottom: '8px' }}>
       {inc.event_count} event(s); hosts: {inc.hosts.join(', ') || '-'}; users: {inc.users.join(', ') || '-'};{' '}
       {formatUtc(inc.first_seen)} to {formatUtc(inc.last_seen)}
       {inc.escalated ? '; severity raised: three or more kill-chain stages' : ''}
+    </div>
+    <div style={{ color: 'var(--text-secondary)', marginBottom: '8px' }}>
+      Severity reported by the sources: <span className={`badge badge-${inc.severity}`}>{inc.severity}</span>.{' '}
+      {(inc.mitre ?? []).length
+        ? `Tactics matched by detection rules: ${[...new Set((inc.mitre ?? []).flatMap((m) => m.tactics))].join(', ')}. The evidence verdict below, not this label, is the conclusion.`
+        : 'No detection rule matched. The evidence verdict below, not this label, is the conclusion.'}
     </div>
 
     <VerdictBanner s={inc.sufficiency} />
@@ -684,6 +690,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         )}
       </div>
       {result && <CaseVerdictSummary data={result} stale={stale} />}
+      {result && <VerdictHistory caseId={caseId} refreshKey={result.investigation_id} />}
       {result && canSynthesizeReports() && <StressTest caseId={caseId} />}
       {!caseClosed && <DomainEvidenceImport caseId={caseId} caseClosed={caseClosed} />}
       <p style={{ color: 'var(--text-secondary)' }}>

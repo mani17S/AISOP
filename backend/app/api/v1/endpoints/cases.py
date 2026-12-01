@@ -571,6 +571,18 @@ async def stress_test_case_evidence(
 
 
 @router.get(
+    "/{case_id}/investigations/multisource/history",
+    summary="How the case evidence verdict moved between investigation runs, and why",
+)
+async def multisource_verdict_history(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.VIEWER, CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    return await MultiSourceInvestigationService().verdict_history(session=session, case_id=case_id)
+
+
+@router.get(
     "/{case_id}/investigations/multisource/export",
     summary="Release the approved multi-source report (case lead approval of the current result required)",
 )

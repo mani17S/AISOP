@@ -861,3 +861,29 @@ export interface StressTestResult {
   records_not_tested: number;
   limitation: string;
 }
+
+export interface VerdictHistoryDigest {
+  verdict: 'sufficient' | 'limited' | 'insufficient';
+  records: number;
+  duplicates_collapsed: number;
+  contradictions: number;
+  sources: Record<string, number>;
+  reasons: string[];
+  techniques: string[];
+  used_ai: boolean;
+}
+
+export interface VerdictHistoryRun {
+  investigation_id: string;
+  created_at: string;
+  actor: string | null;
+  verdict: 'sufficient' | 'limited' | 'insufficient' | null;
+  digest: VerdictHistoryDigest | null;
+  change: {
+    verdict: 'higher' | 'same' | 'lower';
+    records_added: number; records_removed: number;
+    sources_added: string[]; sources_removed: string[];
+    reasons_added: string[]; reasons_resolved: string[];
+    techniques_added: string[]; techniques_removed: string[];
+  } | null;
+}

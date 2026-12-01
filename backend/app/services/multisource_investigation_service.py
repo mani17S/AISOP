@@ -45,6 +45,7 @@ from app.core.rbac import AuthenticatedAnalyst, can_link_case_evidence
 from app.models.analyst import Analyst
 from app.models.case import CaseAssignmentModel, CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
+from app.services.verdict_history import describe_history
 from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_rationale
 from app.modules.correlation.mitre import MAPPING_VERSION
 from app.modules.correlation.report import REASON_EXPLANATIONS
@@ -373,6 +374,18 @@ class MultiSourceInvestigationService:
         return True, {**payload, "reused": False, "investigation_id": str(run_id)}
 
     # ── retrieval ───────────────────────────────────────────────────────────
+    async def verdict_history(self, *, session: AsyncSession, case_id: uuid.UUID, limit: int = 20) -> dict[str, Any]:
+        """How the case verdict moved across its most recent stored runs, and why (a diff of stored runs; nothing recomputed)."""
+        rows = (await session.execute(
+            select(CaseAuditEventModel.id, CaseAuditEventModel.created_at, CaseAuditEventModel.details, Analyst.username)
+            .outerjoin(Analyst, Analyst.id == CaseAuditEventModel.actor_analyst_id)
+            .where(CaseAuditEventModel.case_id == case_id, CaseAuditEventModel.action == MULTISOURCE_ACTION)
+            .order_by(CaseAuditEventModel.created_at.desc())
+            .limit(limit)
+        )).all()
+        runs = [{"investigation_id": r.id, "created_at": r.created_at, "actor": r.username, "details": r.details} for r in rows]
+        return {"schema": "verdict-history-v1", "limit": limit, "runs": describe_history(runs)}
+
     async def get_section(
         self, *, session: AsyncSession, case_id: uuid.UUID, section: MultiSourceSection
     ) -> dict[str, Any]:

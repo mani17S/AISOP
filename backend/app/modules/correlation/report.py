@@ -88,8 +88,13 @@ def render_incident_report(result: "WorkflowResult", a: "IncidentAnalysis") -> s
     sources = sorted({e.source_type for e in a.events})
     lines: list[str] = []
     add = lines.append
-    add(f"# Incident {str(inc.incident_id)[:8]}: {inc.severity.upper()} severity"
-        f"{' (escalated: 3+ kill-chain stages)' if inc.escalated else ''}")
+    add(f"# Incident {str(inc.incident_id)[:8]}")
+    add("")
+    tactics = sorted({t for m in a.mitre for t in m.tactics})
+    add(f"Severity reported by the sources: {inc.severity}"
+        f"{' (escalated: 3+ kill-chain stages)' if inc.escalated else ''}. "
+        + (f"Tactics matched by detection rules: {_cell(', '.join(tactics))}. " if tactics else "No detection rule matched. ")
+        + "The evidence sufficiency verdict, not this label, is the conclusion.")
     add("")
     add(f"{len(a.events)} event(s) from {len(sources)} source(s) ({_cell(', '.join(sources))}); "
         f"hosts: {_cell(', '.join(inc.hosts))}; users: {_cell(', '.join(inc.users))}; "

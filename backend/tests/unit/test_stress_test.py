@@ -127,3 +127,15 @@ def test_a_better_verdict_after_removal_is_marked_and_untested_records_are_count
     assert without["cloudaudit-synthetic"]["change"] in ("same", "lower")
     assert result["records_not_tested"] == 1
 
+
+
+def test_the_report_labels_severity_as_source_reported_and_lists_the_rule_tactics():
+    from app.modules.correlation.workflow import analyze
+
+    records = S.scenario_c_email_forensic()
+    result = analyze(records, digests=[None] * len(records), event_keys=[uuid.uuid4() for _ in records])
+    md = result.incidents[0].markdown
+    assert "Severity reported by the sources: informational" in md
+    assert "Tactics matched by detection rules:" in md and "initial-access" in md and "persistence" in md
+    assert "not this label, is the conclusion" in md
+    assert ": INFORMATIONAL severity" not in md
