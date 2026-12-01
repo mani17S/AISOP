@@ -949,3 +949,13 @@ export interface IntegrityHistoryItem {
   truncated?: boolean;
   anchor?: string | null;
 }
+
+export interface AwaitingReviewItem {
+  case_id: string;
+  case_number: string;
+  title: string;
+  severity: string;
+  review_state: 'not_reviewed' | 'stale' | string;
+  verdict: string | null;
+  investigated_at: string | null;
+}

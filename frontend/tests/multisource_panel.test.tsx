@@ -20,6 +20,7 @@ import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote,
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { EvidenceIntegrity } from '../src/components/EvidenceIntegrity';
+import { AwaitingReview } from '../src/components/AwaitingReview';
 import { ClaimVerification, ClaimVerificationOutcome, MultiSourceClaim, MultiSourceInvestigation, MultiSourceRationale, MultiSourceSufficiency } from '../src/types';
 
 const suff = (verdict: 'sufficient' | 'limited' | 'insufficient', codes: string[] = []): MultiSourceSufficiency => ({
@@ -677,5 +678,24 @@ describe('Privacy-safe report copy', () => {
   it('offers a privacy-safe copy next to the approved report', () => {
     const src = readFileSync(new URL('../src/components/MultiSourcePanel.tsx', import.meta.url), 'utf8');
     assert.ok(src.includes('Download privacy-safe copy') && src.includes('download(true)'));
+  });
+});
+
+describe('Awaiting your decision', () => {
+  it('lists each case that needs the lead, with why', () => {
+    const html = renderToStaticMarkup(<AwaitingReview initialItems={[
+      { case_id: 'a', case_number: 'CASE-7', title: 'Invoice phishing', severity: 'high', review_state: 'stale', verdict: 'sufficient', investigated_at: null },
+    ]} />);
+    assert.ok(html.includes('CASE-7 Invoice phishing') && html.includes('Decision out of date') && html.includes('evidence sufficient'));
+  });
+
+  it('shows the newest eight and counts the rest', () => {
+    const many = Array.from({ length: 11 }, (_, n) => ({ case_id: `c${n}`, case_number: `CASE-${n}`, title: 't', severity: 'low', review_state: 'not_reviewed', verdict: null, investigated_at: null }));
+    const html = renderToStaticMarkup(<AwaitingReview initialItems={many} />);
+    assert.ok(html.includes('CASE-7') && !html.includes('CASE-8') && html.includes('and 3 more'));
+  });
+
+  it('says so when nothing waits', () => {
+    assert.ok(renderToStaticMarkup(<AwaitingReview initialItems={[]} />).includes('Nothing waits for your decision'));
   });
 });

@@ -97,6 +97,7 @@ from app.schemas.multisource import (
 from app.services.domain_evidence_service import DomainEvidenceService, ImportTooLarge
 from app.services.case_service import CaseService
 from app.services.evidence_integrity import check_case_integrity, integrity_history
+from app.services.review_queue import awaiting_review
 from app.services.multisource_investigation_service import (
     CaseClosed,
     CaseNotFound,
@@ -210,6 +211,17 @@ async def list_cases(
         has_next=has_next,
         has_previous=has_previous,
     )
+
+
+@router.get(
+    "/awaiting-review",
+    summary="Open cases you lead whose latest result has no current decision (never reviewed, or the decision went stale)",
+)
+async def cases_awaiting_review(
+    analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    return await awaiting_review(session, analyst.analyst_id)
 
 
 @router.get(

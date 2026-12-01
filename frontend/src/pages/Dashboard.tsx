@@ -14,6 +14,7 @@ import { SetupNotice } from '../components/SetupNotice';
 import { useTimeZone } from '../contexts/TimeZoneContext';
 import { formatInstant } from '../utils/time';
 import { VerdictBadge } from '../components/VerdictBadge';
+import { AwaitingReview } from '../components/AwaitingReview';
 
 const RECENT_SHOWN = 5;
 const VERDICT_ROWS = [
@@ -236,6 +237,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         <aside className="dash-side" aria-label="Status and workflow">
+          {!errorType && <AwaitingReview onOpen={onNavigateToCase} initialItems={initialCases ? [] : undefined} />}
           <section aria-labelledby="dash-verdicts">
             <h2 className="section-title" id="dash-verdicts">Evidence verdicts</h2>
             <dl className="status-list">

@@ -39,6 +39,7 @@ EXPENSIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GET", re.compile(r"^/api/v1/cases/[^/]+/detections/candidates/?$")),
     ("POST", re.compile(r"^/api/v1/cases/[^/]+/detections/review/?$")),
     ("POST", re.compile(r"^/api/v1/cases/[^/]+/evidence/integrity-check/?$")),
+    ("GET", re.compile(r"^/api/v1/cases/awaiting-review/?$")),
 )
 
 #: A credentialed client is also charged to an aggregate per-address bucket this many times larger than its own, so
