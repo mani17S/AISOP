@@ -267,7 +267,7 @@ describe('Tabs: keyboard behaviour on the real components (DOM-simulated)', () =
     assert.strictEqual(selected()[0], tabs()[0]);
   });
 
-  it('InvestigationWorkspace: five tabs navigate with the keyboard and keep their order', async () => {
+  it('InvestigationWorkspace: six tabs navigate with the keyboard and keep their order', async () => {
     (globalThis as { fetch?: unknown }).fetch = () => Promise.reject(new TypeError('stubbed network'));
     await act(async () => {
       root.render(
@@ -282,13 +282,13 @@ describe('Tabs: keyboard behaviour on the real components (DOM-simulated)', () =
         </AuthProvider>,
       );
     });
-    assert.strictEqual(tabs().length, 5);
-    assert.deepStrictEqual(tabs().map((t) => t.id), ['ws-tab-evidence', 'ws-tab-findings', 'ws-tab-context', 'ws-tab-multisource', 'ws-tab-activity']);
+    assert.strictEqual(tabs().length, 6);
+    assert.deepStrictEqual(tabs().map((t) => t.id), ['ws-tab-evidence', 'ws-tab-findings', 'ws-tab-context', 'ws-tab-multisource', 'ws-tab-detections', 'ws-tab-activity']);
     tabs()[0]!.focus();
     press(tabs()[0]!, 'ArrowLeft');
     assert.strictEqual(selected()[0]!.id, 'ws-tab-activity', 'wraps to the last tab');
     assert.strictEqual(document.activeElement!.id, 'ws-tab-activity');
-    press(tabs()[4]!, 'Home');
+    press(tabs()[5]!, 'Home');
     assert.strictEqual(selected()[0]!.id, 'ws-tab-evidence');
     assert.strictEqual(document.querySelector('[role="tabpanel"]')!.getAttribute('aria-labelledby'), 'ws-tab-evidence');
   });

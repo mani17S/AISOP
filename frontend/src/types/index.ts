@@ -887,3 +887,31 @@ export interface VerdictHistoryRun {
     techniques_added: string[]; techniques_removed: string[];
   } | null;
 }
+
+export interface DetectionCandidate {
+  incident: number;
+  technique_id: string;
+  technique_name: string;
+  rule_id: string;
+  verdict: string;
+  behaviour: string;
+  indicator_rule: boolean;
+  state: 'VALIDATED' | 'DRAFT';
+  rule: { id: string; title: string; [key: string]: unknown };
+  sigma_yaml: string;
+  rule_sha256: string;
+  validation: { passed: boolean; errors: string[]; unsupported_fields: string[] };
+  tests: { name: string; kind: 'positive' | 'negative'; from_evidence: boolean; matched: boolean; passed: boolean }[];
+  false_positive_assessment: { band: string; risks: string[]; benign_examples_tried: number; benign_examples_matched: number; statement: string };
+  evidence: { evidence_id: string; evidence_type: string; source_system: string; raw_sha256: string }[];
+  limitation: string;
+}
+
+export interface DetectionCandidates {
+  investigation_id: string;
+  schema: string;
+  generator: string;
+  candidates: DetectionCandidate[];
+  abstentions: { incident: number; technique_id: string; technique_name: string; rule_id: string; verdict: string; reason_code: string; explanation: string }[];
+  statement: string;
+}

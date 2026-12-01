@@ -41,6 +41,7 @@ import {
   ReportExportResponse,
   StressTestResult,
   VerdictHistoryRun,
+  DetectionCandidates,
 } from '../types';
 
 import { normalizeApiKey } from '../utils/apiKey';
@@ -351,6 +352,11 @@ class ApiClient {
       `/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource`,
       { method: 'POST', body: JSON.stringify(params), signal }
     );
+  }
+
+  /** Candidate Sigma rules from the case evidence (ADR-012), each validated and tested, or a reasoned abstention. Read-only. */
+  public async getDetectionCandidates(caseId: string): Promise<DetectionCandidates> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/candidates`);
   }
 
   /** How the case verdict moved between stored investigation runs, and why. Read-only. */

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-012 |
-| **Status** | PROPOSED (design only; nothing implemented; Project Owner decision pending) |
+| **Status** | APPROVED by the Project Owner on 2026-12-02 (implementation in progress) |
 | **Date Proposed** | 2026-11-12 |
 | **Extends** | ADR-008, ADR-009, ADR-010, ADR-011. Supersedes nothing. No existing ADR is modified. |
 
@@ -21,3 +21,10 @@ Validator approach (in-house subset versus `pySigma`), persistence (migration ve
 
 ## Consequences
 Requires a canonical process-creation observation first (DE-0). Introduces no behaviour until approved and implemented.
+
+## Owner decisions (2026-12-02)
+- Validator: in-house validator for a documented Sigma subset, using the already-pinned PyYAML. No new dependency; pySigma not adopted.
+- Persistence: the ADR-010 audit-row pattern (no migration). Rules are stored as case audit events.
+- Approver: the case lead.
+- Contradictory or insufficient evidence: no rule; AISOP abstains and states the reason codes.
+- Implementation order: behaviour classes already expressible from existing observations (registry persistence, DNS/domain indicator, cloud API action) are built first; process lineage follows DE-0.

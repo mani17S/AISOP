@@ -571,6 +571,21 @@ async def stress_test_case_evidence(
 
 
 @router.get(
+    "/{case_id}/detections/candidates",
+    summary="Candidate Sigma rules from the case evidence, each validated and tested, or a reasoned abstention (ADR-012)",
+)
+async def detection_rule_candidates(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.VIEWER, CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    try:
+        return await MultiSourceInvestigationService().detection_candidates(session=session, case_id=case_id)
+    except MultiSourceError as exc:
+        raise _multisource_http_error(exc)
+
+
+@router.get(
     "/{case_id}/investigations/multisource/history",
     summary="How the case evidence verdict moved between investigation runs, and why",
 )

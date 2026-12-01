@@ -50,6 +50,7 @@ from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_
 from app.modules.correlation.mitre import MAPPING_VERSION
 from app.modules.correlation.report import REASON_EXPLANATIONS
 from app.modules.correlation.stress import stress_test as run_stress_test
+from app.modules.detection_engineering.sigma.generator import detection_candidates as build_detection_candidates
 from app.modules.correlation.workflow import WORKFLOW_VERSION, IncidentAnalysis, WorkflowResult, run_workflow
 from app.services import analysis_executor
 from app.services.attack_reference_service import resolve_attack_reference
@@ -374,6 +375,29 @@ class MultiSourceInvestigationService:
         return True, {**payload, "reused": False, "investigation_id": str(run_id)}
 
     # ── retrieval ───────────────────────────────────────────────────────────
+    async def detection_candidates(self, *, session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any]:
+        """
+        Candidate Sigma rules and abstentions for the case (ADR-012). Only from a stored, current investigation: the
+        observations are re-derived from the preserved raw records by the same deterministic analysis. Nothing is stored.
+        """
+        latest = await self._latest(session, case_id)
+        if latest is None:
+            raise NoInvestigation("No multi-source investigation has been started for this case.")
+        linked = (await session.execute(
+            select(func.count()).select_from(CaseEvidenceModel).where(CaseEvidenceModel.case_id == case_id)
+        )).scalar_one()
+        if linked > MAX_EVIDENCE_PER_RUN:
+            raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit is {MAX_EVIDENCE_PER_RUN}.")
+        records, digests, keys, pairs = await self._load_inputs(session, case_id)
+        stored = latest.details or {}
+        if self.fingerprint_from_pairs(pairs, bool(stored.get("use_llm"))) != stored.get("evidence_fingerprint"):
+            raise InvestigationMismatch("Evidence changed since the last investigation; re-run it first.")
+        investigation_id = str(latest.id)
+        await session.rollback()  # no connection is held while the analysis runs
+        from app.modules.correlation.workflow import analyze
+        result = await asyncio.to_thread(analyze, records, digests=digests, event_keys=keys)
+        return {"investigation_id": investigation_id, **build_detection_candidates(str(case_id), result)}
+
     async def verdict_history(self, *, session: AsyncSession, case_id: uuid.UUID, limit: int = 20) -> dict[str, Any]:
         """How the case verdict moved across its most recent stored runs, and why (a diff of stored runs; nothing recomputed)."""
         rows = (await session.execute(

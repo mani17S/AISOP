@@ -15,6 +15,7 @@ import { VerificationNote } from '../src/components/VerificationNote';
 import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
+import { DetectionRules } from '../src/components/DetectionRules';
 import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
@@ -578,5 +579,37 @@ describe('Verdict history', () => {
     const html = renderToStaticMarkup(<VerdictHistory caseId="c" initialRuns={[later, first]} />);
     assert.ok(html.includes('How the verdict changed') && html.indexOf('viva_lead') < html.indexOf('viva_analyst'));
     assert.strictEqual(renderToStaticMarkup(<VerdictHistory caseId="c" initialRuns={[first]} />), '');
+  });
+});
+
+describe('Detection rules tab', () => {
+  const data = {
+    investigation_id: 'i', schema: 'detection-candidates-v1', generator: 'de-templates-v1', statement: 'Tested only against the examples shown.',
+    candidates: [{
+      incident: 1, technique_id: 'T1566.002', technique_name: 'Phishing: Spearphishing Link', rule_id: 'R', verdict: 'sufficient',
+      behaviour: 'domain_indicator', indicator_rule: true, state: 'VALIDATED' as const,
+      rule: { id: 'r1', title: 'DNS Lookup of <script>x</script>' }, sigma_yaml: 'title: x', rule_sha256: 'a',
+      validation: { passed: true, errors: [], unsupported_fields: [] },
+      tests: [{ name: 'Observed in this case', kind: 'positive' as const, from_evidence: true, matched: true, passed: true },
+              { name: 'Unrelated popular domain', kind: 'negative' as const, from_evidence: false, matched: false, passed: true }],
+      false_positive_assessment: { band: 'UNKNOWN', risks: ['Indicator rule.'], benign_examples_tried: 1, benign_examples_matched: 0, statement: 's' },
+      evidence: [{ evidence_id: 'e', evidence_type: 'network.dns', source_system: 'resolver', raw_sha256: 'h' }], limitation: 'Shows a lookup.',
+    }],
+    abstentions: [{ incident: 1, technique_id: 'T1055', technique_name: 'Process Injection', rule_id: 'R2', verdict: 'sufficient',
+      reason_code: 'TOOL_ASSERTED_ONLY', explanation: "The finding rests only on a forensic tool's interpretation." }],
+  };
+
+  it('shows each candidate with its tests, risk and limits, and each refusal with its reason, escaped', () => {
+    const html = renderToStaticMarkup(<DetectionRules caseId="c" initial={data} />);
+    for (const t of ['Validated, not approved', 'Should match', 'Should not match', '(from the case records)', 'Indicator rule',
+                     'No rule written', 'T1055', 'Tested only against the examples shown.']) {
+      assert.ok(html.includes(t), t);
+    }
+    assert.ok(!html.includes('<script>'), 'evidence-derived text is escaped');
+  });
+
+  it('offers only the button before a run', () => {
+    const html = renderToStaticMarkup(<DetectionRules caseId="c" />);
+    assert.ok(html.includes('Generate candidate rules') && !html.includes('No rule written'));
   });
 });

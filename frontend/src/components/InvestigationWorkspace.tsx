@@ -28,6 +28,7 @@ import {
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { AI_EXPLANATION_TIMEOUT_MS, AiRunStatus, MultiSourcePanel, useElapsedSeconds } from './MultiSourcePanel';
+import { DetectionRules } from './DetectionRules';
 import { runWithDeadline } from '../utils/deadline';
 import { Dialog } from './Dialog';
 import { AuditDetailsCell, AuditDetailsRow } from './AuditDetails';
@@ -50,10 +51,10 @@ interface InvestigationWorkspaceProps {
   initialCaseError?: string | null;
 }
 
-type WorkspaceTab = 'evidence' | 'findings' | 'context' | 'activity' | 'multisource';
+type WorkspaceTab = 'evidence' | 'findings' | 'context' | 'activity' | 'multisource' | 'detections';
 
 // Tab order is unchanged (Phase 2 adds semantics only).
-const WORKSPACE_TAB_ORDER: readonly WorkspaceTab[] = ['evidence', 'findings', 'context', 'multisource', 'activity'];
+const WORKSPACE_TAB_ORDER: readonly WorkspaceTab[] = ['evidence', 'findings', 'context', 'multisource', 'detections', 'activity'];
 const TAB_PREFIX = 'ws';
 
 export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
@@ -491,6 +492,17 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
           Multi-source
         </button>
         <button
+          {...tabProps('detections')}
+          className={`nav-item ${activeTab === 'detections' ? 'active' : ''}`}
+          style={{
+            borderBottom: activeTab === 'detections' ? '2px solid var(--accent-blue)' : '2px solid transparent',
+            borderRadius: '6px 6px 0 0',
+          }}
+          onClick={() => setActiveTab('detections')}
+        >
+          Detection rules
+        </button>
+        <button
           {...tabProps('activity')}
           className={`nav-item ${activeTab === 'activity' ? 'active' : ''}`}
           style={{
@@ -505,6 +517,8 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
 
       <div role="tabpanel" id={tabPanelId(TAB_PREFIX)} aria-labelledby={tabButtonId(TAB_PREFIX, activeTab)}>
       {/* ── Tab 1: Evidence Panel ────────────────────────────────────────── */}
+      {activeTab === 'detections' && <DetectionRules caseId={caseId} />}
+
       {activeTab === 'multisource' && (
         <MultiSourcePanel caseId={caseId} caseClosed={caseDetail?.status === 'closed' || caseDetail?.status === 'archived'} onInvestigationChanged={() => void fetchCaseDetail(true)} />
       )}

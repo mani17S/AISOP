@@ -2,7 +2,7 @@
 
 Status: **PROPOSAL, not approved.** No milestone below has started. Companion to `DETECTION_ENGINEERING_ARCHITECTURE.md`. Each milestone is small enough to verify offline, ends with an acceptance gate, and does not deploy anything.
 
-## Preconditions (Owner decisions, all PENDING)
+## Preconditions (Owner decisions, decided 2026-12-02: see ADR-012)
 1. Approve ADR-011 and ADR-012 (PROPOSED).
 2. Sigma validation approach: in-house subset validator (recommended first) versus `pySigma` (new dependency, needs review).
 3. Persistence: new tables (needs a migration the Owner authorises) versus ADR-010-style audit-row storage for the prototype.
@@ -34,3 +34,8 @@ Automatic deployment; production tuning; querying customer SIEMs or EDR; GRC, co
 
 ## Next implementation milestone
 **DE-0**, because the Stage 6 observation model cannot express process lineage, which is the first behaviour the Detection Engineering acceptance example needs. It is also a self-contained extension of verified code, with no new dependency and no migration.
+
+## Progress (2026-12-02)
+- IMPLEMENTED (slice 1, read-only): finding to candidate or abstention for registry Run-key persistence and phishing-domain indicator; in-house Sigma subset validator and matcher (`validation/validator.py`); templates, tests and false-positive band (`sigma/generator.py`); `GET /cases/{id}/detections/candidates`; Detection rules tab. Covers parts of DE-1 to DE-4 and DE-6 for these two behaviour classes.
+- Abstentions implemented: insufficient or contradictory evidence, single-hash indicator, tool-asserted only, aggregation needed (MFA burst), uncatalogued cloud log source, no portable discriminator.
+- NOT YET: DE-0 process lineage; DE-5 persistence, review state machine, lead approval and export; cloud log sources; optional LLM proposer (DE-7); evaluation report (DE-8).
