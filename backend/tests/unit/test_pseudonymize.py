@@ -32,3 +32,29 @@ def test_names_come_from_the_stored_analysis():
     payload = {"incidents": [{"users": ["alice"], "hosts": ["ws-1"], "timeline": [{"user": "bob", "host": "-"}, {"host": "srv-2"}]}]}
     users, hosts = names_from_payload(payload)
     assert users == {"alice", "bob"} and hosts == {"ws-1", "srv-2"}
+
+
+import pytest  # noqa: E402
+
+from app.modules.evidence_domains import scenarios as S  # noqa: E402
+from tests.unit.test_case_synthesis_api import app_instance, auth_settings  # noqa: E402,F401
+from tests.unit.test_multisource_api import Keep, anyio_backend, bearer, setup  # noqa: E402,F401
+
+
+@pytest.mark.anyio
+async def test_the_approved_report_can_be_released_as_a_privacy_safe_copy(db_session, app_instance):
+    client, token, _lead, case = await setup(db_session, app_instance, [], prefix="privacy")
+    base = f"/api/v1/cases/{case.id}"
+    ms = f"{base}/investigations/multisource"
+    async with Keep(client):
+        assert (await client.post(f"{base}/evidence/domain", headers=bearer(token), json={"records": S.scenario_c_email_forensic()})).status_code == 201
+        run = (await client.post(ms, headers=bearer(token), json={})).json()
+        assert (await client.get(f"{ms}/export?privacy_safe=true", headers=bearer(token))).status_code == 409  # still needs approval
+        review = {"decision": "approved", "evidence_fingerprint": run["evidence_fingerprint"], "investigation_id": run["investigation_id"]}
+        assert (await client.post(f"{ms}/review", headers=bearer(token), json=review)).status_code == 200
+        full = (await client.get(f"{ms}/export", headers=bearer(token))).json()
+        safe = (await client.get(f"{ms}/export?privacy_safe=true", headers=bearer(token))).json()
+        assert "ws-hr-02" in full["markdown"] and "ws-hr-02" not in safe["markdown"]
+        assert "host-1" in safe["markdown"] and safe["privacy_safe"] is True and safe["replaced"].get("host") == 1
+        assert "invoice-portal.test" in safe["markdown"]  # indicators kept
+        assert safe["filename"].endswith("-privacy-safe.md")

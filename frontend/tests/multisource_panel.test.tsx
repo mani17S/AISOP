@@ -672,3 +672,10 @@ describe('Evidence integrity check', () => {
     assert.ok(differs.includes('fingerprint differs') && differs.includes('a record and its digest were rewritten'));
   });
 });
+
+describe('Privacy-safe report copy', () => {
+  it('offers a privacy-safe copy next to the approved report', () => {
+    const src = readFileSync(new URL('../src/components/MultiSourcePanel.tsx', import.meta.url), 'utf8');
+    assert.ok(src.includes('Download privacy-safe copy') && src.includes('download(true)'));
+  });
+});

@@ -400,8 +400,8 @@ class ApiClient {
   }
 
   /** Released report for the latest investigation. The server refuses (409) unless the case lead approved this exact result. */
-  public async exportMultiSourceReport(caseId: string): Promise<{ filename: string; markdown: string; evidence_fingerprint: string }> {
-    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/export`);
+  public async exportMultiSourceReport(caseId: string, privacySafe = false): Promise<{ filename: string; markdown: string; evidence_fingerprint: string }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/export${privacySafe ? '?privacy_safe=true' : ''}`);
   }
 
   /** Import aisop.evidence/1 envelopes into a case. The server validates every record; malformed ones are quarantined. */

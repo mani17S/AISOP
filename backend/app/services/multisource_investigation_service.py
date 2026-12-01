@@ -46,6 +46,7 @@ from app.models.analyst import Analyst
 from app.models.case import CaseAssignmentModel, CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
 from app.services.verdict_history import describe_history
+from app.services.pseudonymize import NOTE as PRIVACY_NOTE, names_from_payload, pseudonymize
 from app.services.detection_review import (
     DETECTION_EXPORT_ACTION,
     DETECTION_REVIEW_ACTION,
@@ -574,7 +575,7 @@ class MultiSourceInvestigationService:
             raise PersistenceFailed("Audit logging failed; the review was not stored.") from None
         return await self._review_view(session, case_id, latest, False)
 
-    async def export_report(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst) -> dict[str, Any]:
+    async def export_report(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, privacy_safe: bool = False) -> dict[str, Any]:
         """
         Released report bundle (markdown) for the latest stored investigation. Refused unless the case lead has APPROVED this exact result
         and the evidence is unchanged. Each release is an append-only audit row. The markdown is the stored deterministic report; the
@@ -600,10 +601,17 @@ class MultiSourceInvestigationService:
             parts.append(str(payload["batch_report_markdown"])[:MAX_REPORT_CHARS])
         for inc in payload.get("incidents", []):
             parts.append(str(inc.get("report_markdown", ""))[:MAX_REPORT_CHARS])
+        markdown = "\n\n".join(parts)
+        replaced: dict[str, int] = {}
+        if privacy_safe:
+            users, hosts = names_from_payload(payload)
+            markdown, replaced = pseudonymize(markdown, users=users, hosts=hosts)
+            markdown = PRIVACY_NOTE + "\n\n" + markdown
         session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=MULTISOURCE_EXPORT_ACTION, context_sha256=latest.context_sha256,
-            details={"evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id), "approved_by": review["reviewed_by"]},
+            details={"evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id), "approved_by": review["reviewed_by"],
+                     "privacy_safe": privacy_safe, "replaced": replaced},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -612,7 +620,9 @@ class MultiSourceInvestigationService:
             await session.rollback()
             svc_logger.error("Multi-source export audit write failed", error_type=type(exc).__name__)
             raise PersistenceFailed("Audit logging failed; the report was not released.") from None
-        return {"filename": f"aisop-report-{str(case_id)[:8]}.md", "markdown": "\n\n".join(parts), "evidence_fingerprint": stored_fp, "review": review}
+        suffix = "-privacy-safe" if privacy_safe else ""
+        return {"filename": f"aisop-report-{str(case_id)[:8]}{suffix}.md", "markdown": markdown, "evidence_fingerprint": stored_fp,
+                "review": review, "privacy_safe": privacy_safe, "replaced": replaced}
 
     @staticmethod
     def _observation_view(o: Any, placed: set[Any]) -> dict[str, Any]:

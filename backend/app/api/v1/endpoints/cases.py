@@ -675,13 +675,14 @@ async def multisource_verdict_history(
 )
 async def export_multisource_report(
     case_id: uuid.UUID = Path(..., description="Case UUID"),
+    privacy_safe: bool = Query(default=False, description="Replace people, hosts and internal addresses with stable labels; keep indicators."),
     context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Outward-facing release: refused (409) unless the lead approved this exact result and the evidence is unchanged. Audited."""
     try:
-        return await MultiSourceInvestigationService().export_report(session=session, case_id=case_id, actor=analyst)
+        return await MultiSourceInvestigationService().export_report(session=session, case_id=case_id, actor=analyst, privacy_safe=privacy_safe)
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
 

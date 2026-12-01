@@ -760,11 +760,11 @@ export const ReviewStep: React.FC<{
     return () => { live = false; };
   }, [caseId, fingerprint, investigationId, initialReview]);
 
-  const download = async () => {
+  const download = async (privacySafe = false) => {
     setBusy(true);
     setError(null);
     try {
-      const out = await api.exportMultiSourceReport(caseId);
+      const out = await api.exportMultiSourceReport(caseId, privacySafe);
       const url = URL.createObjectURL(new Blob([out.markdown], { type: 'text/markdown' }));
       const link = document.createElement('a');
       link.href = url;
@@ -813,7 +813,13 @@ export const ReviewStep: React.FC<{
       )}
       {!canReview && <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>Only the case lead can record a review.</p>}
       {review?.state === 'approved' ? (
-        <button className="btn btn-secondary" style={{ marginTop: '8px' }} disabled={busy} onClick={() => void download()}>Download approved report (.md)</button>
+        <>
+          <button className="btn btn-secondary" style={{ marginTop: '8px' }} disabled={busy} onClick={() => void download()}>Download approved report (.md)</button>{' '}
+          <button className="btn btn-secondary" style={{ marginTop: '8px' }} disabled={busy} onClick={() => void download(true)}
+            title="People, hosts and internal addresses replaced with stable labels; domains, public IP addresses and hashes kept.">
+            Download privacy-safe copy
+          </button>
+        </>
       ) : (
         <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)' }}>The report can be downloaded only after the case lead approves the current result.</p>
       )}
