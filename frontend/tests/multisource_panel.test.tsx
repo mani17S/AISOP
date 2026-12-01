@@ -13,6 +13,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { VerificationNote } from '../src/components/VerificationNote';
 import { StressTest } from '../src/components/StressTest';
+import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
@@ -515,5 +516,30 @@ describe('Conclusion stress test', () => {
   it('offers only the button before a run', () => {
     const html = renderToStaticMarkup(<StressTest caseId="c" />);
     assert.ok(html.includes('Run stress test') && !html.includes('<table'));
+  });
+});
+
+describe('Case verdict at a glance', () => {
+  const suff = (verdict: 'sufficient' | 'limited' | 'insufficient', codes: string[], meanings: string[]) => ({
+    verdict, rule_version: 'suff-v5', reason_codes: codes, reasons: codes.map((code, i) => ({ code, meaning: meanings[i] })),
+    assessment_sha256: 'a', abstain: false, counts: { events: 2, evidence_units: 2, relevant: 2, attested: 2, corroborating: 1 }, evidence_ids: [],
+  });
+
+  it('puts the verdict, its reasons, the rule findings and what would change it first', () => {
+    const data = {
+      incidents: [{ incident_id: 'i1', event_count: 5, hosts: ['ws-hr-02'], mitre: [{ technique_id: 'T1566.001' }],
+        sufficiency: suff('limited', ['CONTRADICTORY_EVIDENCE:outcome'], ['Records disagree about the outcome.']) }],
+      batch_sufficiency: null,
+    } as never;
+    const html = renderToStaticMarkup(<CaseVerdictSummary data={data} />);
+    for (const text of ['Case verdict', 'Limited', 'Incident 1: 5 events on ws-hr-02', 'Records disagree about the outcome.', 'T1566.001', 'Rests on 2 independent evidence units from 2 events; 1 corroborating', 'No language model']) {
+      assert.ok(html.includes(text), text);
+    }
+  });
+
+  it('shows the batch verdict when no incident formed, and nothing when there is no result to summarise', () => {
+    const batch = { incidents: [], batch_sufficiency: suff('insufficient', [], []) } as never;
+    assert.ok(renderToStaticMarkup(<CaseVerdictSummary data={batch} />).includes('No incident could be formed'));
+    assert.strictEqual(renderToStaticMarkup(<CaseVerdictSummary data={{ incidents: [], batch_sufficiency: null } as never} />), '');
   });
 });

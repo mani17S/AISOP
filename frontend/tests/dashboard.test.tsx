@@ -278,3 +278,20 @@ describe('AISOP P6.5: Dashboard & Navbar Component Verification', () => {
   });
 });
 
+describe('Dashboard leads with evidence verdicts', () => {
+  it('shows each case verdict and a count per verdict, with not-assessed cases counted honestly', () => {
+    const cases = [
+      { ...mockCases[0], id: 'v1', sufficiency_verdict: 'sufficient' as const },
+      { ...mockCases[1], id: 'v2', sufficiency_verdict: 'limited' as const },
+      { ...mockCases[1], id: 'v3', sufficiency_verdict: null },
+    ];
+    const html = renderWithAuth(
+      <Dashboard onNavigate={() => {}} initialLoading={false} initialHealth={mockHealth} initialCases={cases} initialErrorType={null} initialErrorMessage={null} />
+    );
+    assert.ok(html.includes('Evidence verdicts'));
+    assert.ok(html.includes('<th>Evidence</th>'));
+    assert.ok(html.includes('Which cases have enough evidence for a conclusion'));
+    assert.ok(html.includes('From the last investigation of each of the 3 most recent cases'));
+    for (const label of ['Sufficient', 'Limited', 'Insufficient', 'Not assessed']) assert.ok(html.includes(label), label);
+  });
+});

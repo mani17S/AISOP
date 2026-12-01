@@ -3550,3 +3550,46 @@ body {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* Case verdict at a glance (2026-12-01): the conclusion first, above the tables. Shape plus word, no colour of its own. */
+.case-verdict {
+  margin: 16px 0 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--line-default, var(--border-color));
+  border-radius: var(--radius-container, 8px);
+}
+
+.case-verdict h3 {
+  margin: 0 0 12px;
+}
+
+.case-verdict-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.case-verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  font-size: 16px;
+}
+
+.case-verdict-head .verdict-badge {
+  font-weight: 600;
+}
+
+.case-verdict-reasons {
+  margin: 8px 0 0 18px;
+  color: var(--text-secondary);
+}
+
+.case-verdict-meta {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}

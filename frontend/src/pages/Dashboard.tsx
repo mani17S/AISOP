@@ -13,6 +13,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { SetupNotice } from '../components/SetupNotice';
 import { useTimeZone } from '../contexts/TimeZoneContext';
 import { formatInstant } from '../utils/time';
+import { VerdictBadge } from '../components/VerdictBadge';
+
+const RECENT_SHOWN = 5;
+const VERDICT_ROWS = [
+  { key: 'sufficient', label: 'Sufficient' },
+  { key: 'limited', label: 'Limited' },
+  { key: 'insufficient', label: 'Insufficient' },
+  { key: 'none', label: 'Not assessed' },
+] as const;
 
 export interface DashboardProps {
   onNavigate: (tab: string) => void;
@@ -53,7 +62,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       try {
         const [healthRes, casesRes] = await Promise.allSettled([
           api.getHealth(),
-          api.getCases({ limit: 5 }),
+          api.getCases({ limit: 50 }),
         ]);
 
         if (isMounted) {
@@ -102,6 +111,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const openCases = cases.filter((c) => c.status === 'open' || c.status === 'in_progress');
   const criticalCases = cases.filter((c) => c.severity === 'critical' || c.severity === 'high');
+  const verdictCount = (key: string) =>
+    cases.filter((c) => (c.sufficiency_verdict ?? 'none') === key).length;
 
   const renderCaseMetric = (count: number) => {
     if (loading) return '...';
@@ -117,7 +128,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div>
           <h1>Overview</h1>
           <p className="page-header-sub">
-            Alerts, cases and evidence in one analyst-controlled workflow
+            Which cases have enough evidence for a conclusion, and which do not
             {health?.version ? ` · Platform v${health.version}` : ''}
             {health?.environment ? `` : ''}
           </p>
@@ -180,13 +191,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <tr>
                 <th>Case number</th>
                 <th>Title</th>
+                <th>Evidence</th>
                 <th>Severity</th>
                 <th>Status</th>
                 <th>Created</th>
               </tr>
             </thead>
             <tbody>
-              {cases.map((item) => (
+              {cases.slice(0, RECENT_SHOWN).map((item) => (
                 <tr
                   key={item.id}
                   onClick={() => onNavigateToCase?.(item.id)}
@@ -203,6 +215,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <td className="font-mono">{item.case_number}</td>
                   <td>{item.title}</td>
+                  <td>
+                    <VerdictBadge item={item} />
+                  </td>
                   <td>
                     <span className={`badge badge-${item.severity}`}>{item.severity}</span>
                   </td>
@@ -221,6 +236,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         <aside className="dash-side" aria-label="Status and workflow">
+          <section aria-labelledby="dash-verdicts">
+            <h2 className="section-title" id="dash-verdicts">Evidence verdicts</h2>
+            <dl className="status-list">
+              {VERDICT_ROWS.map((row) => (
+                <div key={row.key}>
+                  <dt>
+                    <span className={`verdict-badge verdict-badge--${row.key}`}>
+                      <span className="verdict-glyph" aria-hidden="true" />
+                      {row.label}
+                    </span>
+                  </dt>
+                  <dd><div className="font-mono">{renderCaseMetric(verdictCount(row.key))}</div></dd>
+                </div>
+              ))}
+            </dl>
+            <p className="status-note">
+              {errorType ? 'Case telemetry query paused' : `From the last investigation of each of the ${cases.length} most recent cases`}
+            </p>
+          </section>
+
           <section>
             <h2 className="section-title">Status</h2>
             <dl className="status-list">
@@ -245,7 +280,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </dl>
             <p className="status-note">
-              {errorType ? 'Case telemetry query paused' : 'Based on the five most recent cases'}
+              {errorType ? 'Case telemetry query paused' : `Based on the ${cases.length} most recent cases`}
             </p>
           </section>
 

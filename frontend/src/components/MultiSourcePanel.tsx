@@ -38,6 +38,7 @@ import {
 import { EnrichmentView, AnalystStatementView, ContradictionView, GraphView, DomainObservation } from '../types';
 import { ManagementSummary } from './ManagementSummary';
 import { StressTest } from './StressTest';
+import { CaseVerdictSummary } from './CaseVerdictSummary';
 
 const INSUFFICIENT_STYLE = {
   color: 'var(--severity-critical)',
@@ -682,6 +683,8 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
           </button>
         )}
       </div>
+      {result && <CaseVerdictSummary data={result} stale={stale} />}
+      {result && canSynthesizeReports() && <StressTest caseId={caseId} />}
       {!caseClosed && <DomainEvidenceImport caseId={caseId} caseClosed={caseClosed} />}
       <p style={{ color: 'var(--text-secondary)' }}>
         The deterministic investigation uses only evidence linked to this case and needs no language model. Nothing here executes a response or containment action.
@@ -691,7 +694,6 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
       {!result && loaded && !busy && !error && (
         <p role="status">No multi-source investigation has been run for this case yet. Select &quot;Start&quot; to analyse the linked evidence.</p>
       )}
-      {result && canSynthesizeReports() && <StressTest caseId={caseId} />}
       {result && canSynthesizeReports() && !caseClosed && (
         <AiExplanationStep
           caseId={caseId}
