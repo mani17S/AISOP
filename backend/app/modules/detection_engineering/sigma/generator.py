@@ -392,6 +392,54 @@ _CMD_SPECS: dict[str, dict[str, Any]] = {
                       ("Unregistering a DLL", "regsvr32.exe", "regsvr32 /u /s C:\\Windows\\System32\\old.dll"),
                       ("Another program with the same switch", "setup.exe", "setup.exe /i:https://x.example/a")],
     },
+    "EP-T1490-INHIBIT-RECOVERY": {
+        "exes": ("vssadmin.exe", "wbadmin.exe", "bcdedit.exe", "wmic.exe"),
+        "own_images": True,
+        "title": "Shadow Copies, Backups or Boot Recovery Removed",
+        "description": "Candidate from case evidence: a built-in tool deleted shadow copies or backup catalogues, or turned off "
+                       "recovery at boot, which ransomware does before encrypting so the victim cannot roll back. Not covered: "
+                       "extra spaces inside the switches, and the same actions through PowerShell or WMI scripts.",
+        "selections": {"selection_vssadmin": {"Image|endswith": "\\vssadmin.exe", "CommandLine|contains": "delete shadows"},
+                       "selection_wbadmin": {"Image|endswith": "\\wbadmin.exe",
+                                             "CommandLine|contains": ["delete catalog", "delete systemstatebackup", "delete backup"]},
+                       "selection_bcdedit": {"Image|endswith": "\\bcdedit.exe",
+                                             "CommandLine|contains": ["recoveryenabled no", "bootstatuspolicy ignoreallfailures"]},
+                       "selection_wmic": {"Image|endswith": "\\wmic.exe", "CommandLine|contains": "shadowcopy delete"}},
+        "condition": "1 of selection_*",
+        "falsepositives": ["Storage administrators cleaning up old shadow copies or backups"],
+        "behaviour": "recovery_inhibition",
+        "positive": ("bcdedit.exe", "bcdedit /set {default} recoveryenabled No"),
+        "negatives": [("Listing shadow copies", "vssadmin.exe", "vssadmin list shadows"),
+                      ("Reading the boot configuration", "bcdedit.exe", "bcdedit /enum"),
+                      ("Another program with the same words", "cleanup.exe", "cleanup.exe delete shadows")],
+    },
+    "EP-T1140-CERTUTIL-DECODE": {
+        "exes": ("certutil.exe",),
+        "title": "Certutil Decoding a File",
+        "description": "Candidate from case evidence: certutil.exe decoded a Base64 or hex file, a way to unpack a payload "
+                       "that arrived disguised as text. Not covered: a renamed copy of certutil.",
+        "selections": {"selection_switch": {"CommandLine|contains": ["-decode", "/decode"]}},
+        "falsepositives": ["Administrators converting certificate files with certutil"],
+        "behaviour": "payload_decoding",
+        "positive": ("certutil.exe", "certutil -decodehex C:\\Users\\Public\\p.hex C:\\Users\\Public\\p.dll"),
+        "negatives": [("Encoding, not decoding", "certutil.exe", "certutil -encode C:\\certs\\a.cer C:\\certs\\a.b64"),
+                      ("Ordinary certificate dump", "certutil.exe", "certutil -dump C:\\certs\\server.cer"),
+                      ("Another program with the same switch", "converter.exe", "converter.exe -decode in.txt out.bin")],
+    },
+    "EP-T1070.001-LOG-CLEARED": {
+        "exes": ("wevtutil.exe",),
+        "title": "Event Log Cleared with Wevtutil",
+        "description": "Candidate from case evidence: wevtutil cleared a Windows event log, which removes the record of what "
+                       "happened. Not covered: Security event 1102 itself (a different log source) and logs cleared through "
+                       "PowerShell or the Event Viewer.",
+        "selections": {"selection_clear": {"CommandLine|contains": [" cl ", " clear-log "]}},
+        "falsepositives": ["Administrators clearing a log during maintenance or testing"],
+        "behaviour": "log_clearing",
+        "positive": ("wevtutil.exe", "wevtutil.exe clear-log Security"),
+        "negatives": [("Querying a log", "wevtutil.exe", "wevtutil qe Security /c:5"),
+                      ("Listing logs", "wevtutil.exe", "wevtutil el"),
+                      ("Another program with the same words", "logtool.exe", "logtool.exe cl Security")],
+    },
 }
 
 
@@ -406,7 +454,8 @@ def _command_line_candidate(case_id: str, mapping: Any, evidence: list[Any], inc
     rule = _rule(
         case_id, mapping, title=spec["title"], description=spec["description"] + " Requires analyst review.",
         logsource={"category": "process_creation", "product": "windows"},
-        detection={"selection_image": {"Image|endswith": ["\\" + x for x in spec["exes"]]}, **spec["selections"],
+        detection={**({} if spec.get("own_images") else {"selection_image": {"Image|endswith": ["\\" + x for x in spec["exes"]]}}),
+                   **spec["selections"],
                    "condition": spec.get("condition") or " and ".join(["selection_image"] + names)},
         falsepositives=list(spec["falsepositives"]),
     )
