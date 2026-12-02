@@ -30,6 +30,9 @@ LOGSOURCE_FIELDS: dict[tuple[str, str], frozenset[str]] = {
     ("registry_set", "windows"): frozenset({"TargetObject", "Details", "Image", "EventType"}),
     ("dns", ""): frozenset({"query", "answer", "record_type"}),
     ("process_creation", "windows"): frozenset({"Image", "ParentImage", "CommandLine", "ParentCommandLine", "OriginalFileName", "User"}),
+    ("", "aws"): frozenset({"eventSource", "eventName", "errorCode", "sourceIPAddress", "userIdentity.arn", "userIdentity.type",
+                            "requestParameters.policyArn", "requestParameters.userName", "requestParameters.roleName",
+                            "requestParameters.groupName"}),
 }
 
 

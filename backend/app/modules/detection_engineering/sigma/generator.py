@@ -43,13 +43,14 @@ ABSTAIN_TEXT = {
     "NO_PORTABLE_DISCRIMINATOR": "Nothing in the evidence separates this from routine activity except one-off values unique to this machine.",
     "NO_TEMPLATE": "No rule template exists for this finding yet.",
     "SHARED_HOSTING_DOMAIN": "The domain is on shared or public hosting used by many unrelated owners, so an indicator rule would match routine traffic.",
+    "NO_WEB_ADDRESS": "certutil's download switch was seen without an http or https address (for example a cache clean-up, a network share or FTP); the rule covers web downloads only.",
+    "ROUTINE_ADMIN_ACTION": "Creating a cloud account is routine onboarding. Without a further discriminator in the evidence, a rule would alert on normal work.",
 }
 _ABSTAIN_BY_RULE = {
     "MAP-T1566.001-ATTACHMENT-ON-HOST": "IOC_HASH_ONLY",
     "MAP-T1055-TOOL-ASSERTED-INJECTION": "TOOL_ASSERTED_ONLY",
     "MAP-T1621-MFA-PUSH-BURST": "AGGREGATION_NOT_SUPPORTED",
-    "MAP-T1098.003-CLOUD-ROLE-ASSIGNED": "LOGSOURCE_NOT_CATALOGUED",
-    "MAP-T1136.003-CLOUD-ACCOUNT-CREATED": "LOGSOURCE_NOT_CATALOGUED",
+    "MAP-T1136.003-CLOUD-ACCOUNT-CREATED": "ROUTINE_ADMIN_ACTION",
 }
 
 
@@ -205,23 +206,27 @@ def _certutil_download_candidate(case_id: str, mapping: Any, evidence: list[Any]
                                  events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
     """certutil asked to fetch a URL (its URL-cache or CTL verification switch). The URL itself stays out of the rule."""
     keys = set(mapping.evidence_keys)
-    ev = next((e for e in events if e.event_key in keys and str(e.process_name or "").lower() == "certutil.exe" and e.command_line), None)
-    if ev is None:
+    hits = [e for e in events if e.event_key in keys and str(e.process_name or "").lower() == "certutil.exe" and e.command_line]
+    if not hits:
         return None, "NO_TEMPLATE"
+    ev = next((e for e in hits if any(s in str(e.command_line).lower() for s in ("http://", "https://"))), None)
+    if ev is None:
+        return None, "NO_WEB_ADDRESS"
     rule = _rule(
         case_id, mapping,
         title="Certutil Fetching a File from a URL",
         description="Candidate from case evidence: certutil.exe was given its URL-cache or CTL-verification switch together with "
-                    "a URL, a known way to download tools with a signed system binary. Requires analyst review.",
+                    "an http or https address, a known way to download tools with a signed system binary. Not covered: a renamed "
+                    "copy of certutil, and downloads from FTP or a network share. Requires analyst review.",
         logsource={"category": "process_creation", "product": "windows"},
         detection={
             "selection_image": {"Image|endswith": "\\certutil.exe"},
-            "selection_switch": {"CommandLine|contains": ["urlcache", "verifyctl"]},
+            "selection_switch": {"CommandLine|contains": ["-urlcache", "/urlcache", "-verifyctl", "/verifyctl"]},
             "selection_url": {"CommandLine|contains": ["http://", "https://"]},
             "condition": "selection_image and selection_switch and selection_url",
         },
         falsepositives=["Administrators testing certificate revocation or CRL download with certutil",
-                        "A renamed copy of certutil is not matched (the rule reads the image name)"],
+                        "An address whose path happens to contain /urlcache or /verifyctl"],
     )
     tests = [
         {"name": "Observed in this case (command line from the record)", "kind": "positive", "from_evidence": True,
@@ -239,11 +244,76 @@ def _certutil_download_candidate(case_id: str, mapping: Any, evidence: list[Any]
     return {"rule": rule, "tests": tests, "behaviour": "signed_binary_download", "indicator": False, "evidence": [ev], "victim_values": victim}, None
 
 
+# AWS CloudTrail is the first catalogued cloud source; other providers' calls stay LOGSOURCE_NOT_CATALOGUED.
+AWS_ATTACH_POLICY = {"attachuserpolicy": "AttachUserPolicy", "attachrolepolicy": "AttachRolePolicy", "attachgrouppolicy": "AttachGroupPolicy"}
+# AWS-managed policies with administrative power: full access, full IAM control, or all services except IAM (PowerUserAccess).
+# The rule matches the policy name, so a customer policy with the same name matches too. Attaching any other policy is routine work.
+PRIVILEGED_AWS_POLICIES = ("AdministratorAccess", "IAMFullAccess", "PowerUserAccess")
+# Other AWS IAM calls the mapping accepts that have no template yet (not a catalogue gap).
+AWS_OTHER_GRANTS = frozenset({"putuserpolicy", "createaccesskey"})
+
+
+def _cloud_role_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                          events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
+    """A privileged AWS-managed policy attached to a user, role or group (CloudTrail). The principal stays out of the rule."""
+    cloud = [o for o in evidence if o.evidence_type.startswith("cloud.")]
+    if not cloud:
+        return None, "NO_TEMPLATE"
+    privileged = {p.lower() for p in PRIVILEGED_AWS_POLICIES}
+    action_of = lambda o: str(o.attributes.get("action", "")).strip().lower()
+    role_of = lambda o: str(o.attributes.get("role", "")).strip().rsplit("/", 1)[-1]
+    obs = next((o for o in cloud if action_of(o) in AWS_ATTACH_POLICY and role_of(o).lower() in privileged), None)
+    if obs is None:
+        if any(action_of(o) in AWS_ATTACH_POLICY for o in cloud):
+            return None, "NO_PORTABLE_DISCRIMINATOR"
+        if any(action_of(o) in AWS_OTHER_GRANTS for o in cloud):
+            return None, "NO_TEMPLATE"
+        return None, "LOGSOURCE_NOT_CATALOGUED"
+    action, role = action_of(obs), role_of(obs)
+    rule = _rule(
+        case_id, mapping,
+        title="Administrative AWS Policy Attached to an Identity",
+        description="Candidate from case evidence: a policy named like an AWS-managed administrative policy (AdministratorAccess, "
+                    "IAMFullAccess or PowerUserAccess) was attached to a user, role or group, giving it broad control. Not covered: "
+                    "inline policies (Put*Policy), policy versions (CreatePolicyVersion, SetDefaultPolicyVersion), trust policy "
+                    "changes (UpdateAssumeRolePolicy) and custom administrator-equivalent policies. Requires analyst review.",
+        logsource={"product": "aws", "service": "cloudtrail"},
+        detection={
+            "selection": {
+                "eventSource": "iam.amazonaws.com",
+                "eventName": list(AWS_ATTACH_POLICY.values()),
+                "requestParameters.policyArn|endswith": ["/" + p for p in PRIVILEGED_AWS_POLICIES],
+            },
+            "condition": "selection",
+        },
+        falsepositives=["Authorised administrators granting access through an approved change",
+                        "Failed calls are matched too: this rule subset cannot test that errorCode is absent",
+                        "A customer-managed policy that reuses one of these names"],
+    )
+    arn = "arn:aws:iam::aws:policy/"
+    tests = [
+        {"name": "Observed in this case (call and policy from the record)", "kind": "positive", "from_evidence": True,
+         "event": {"eventSource": "iam.amazonaws.com", "eventName": AWS_ATTACH_POLICY[action], "requestParameters.policyArn": arn + role}},
+        {"name": "Full IAM control attached to a role", "kind": "positive", "from_evidence": False,
+         "event": {"eventSource": "iam.amazonaws.com", "eventName": "AttachRolePolicy", "requestParameters.policyArn": arn + "IAMFullAccess"}},
+        {"name": "Read-only policy attached", "kind": "negative", "from_evidence": False,
+         "event": {"eventSource": "iam.amazonaws.com", "eventName": "AttachUserPolicy", "requestParameters.policyArn": arn + "ReadOnlyAccess"}},
+        {"name": "Customer policy whose name only ends the same way", "kind": "negative", "from_evidence": False,
+         "event": {"eventSource": "iam.amazonaws.com", "eventName": "AttachUserPolicy",
+                   "requestParameters.policyArn": "arn:aws:iam::111122223333:policy/NotAdministratorAccess"}},
+        {"name": "The same policy detached", "kind": "negative", "from_evidence": False,
+         "event": {"eventSource": "iam.amazonaws.com", "eventName": "DetachUserPolicy", "requestParameters.policyArn": arn + role}},
+    ]
+    victim = [str(obs.attributes.get(k, "")).lower() for k in ("actor", "resource", "account", "source_ip")]
+    return {"rule": rule, "tests": tests, "behaviour": "cloud_privilege_grant", "indicator": False, "evidence": [obs], "victim_values": victim}, None
+
+
 _TEMPLATES = {
     "MAP-T1547.001-REGISTRY-RUN-KEY": _registry_candidate,
     "MAP-T1566.002-LINK-THEN-DNS": _domain_candidate,
     "EP-T1047-WMI-PROVIDER-SPAWN": _wmi_spawn_candidate,
     "EP-T1105-CERTUTIL-DOWNLOAD": _certutil_download_candidate,
+    "MAP-T1098.003-CLOUD-ROLE-ASSIGNED": _cloud_role_candidate,
 }
 
 
@@ -260,7 +330,7 @@ def _fp_assessment(rule: dict[str, Any], tests: list[dict[str, Any]], victim_val
     values = [str(v).lower() for sel in rule["detection"].values() if isinstance(sel, dict)
               for vs in sel.values() for v in (vs if isinstance(vs, list) else [vs])]
     risks = list(rule["falsepositives"])
-    constants = sorted({v for v in victim_values if v and any(v in val for val in values)})  # a victim value inside a rule value
+    constants = sorted({v for v in victim_values if v and v in values})  # a victim value copied as a rule value
     if constants:
         risks.append("Contains values unique to this machine or user; it may not catch the same behaviour elsewhere.")
     short = [v for v in values if len(v.strip("\\. ")) < 4]
