@@ -19,7 +19,7 @@ import yaml
 
 from app.modules.detection_engineering.validation.validator import rule_matches, validate_rule
 
-GENERATOR_VERSION = "de-templates-v1"
+GENERATOR_VERSION = "de-templates-v2"
 _NAMESPACE = uuid.UUID("6f4b1b9e-2d8a-4f0e-9c1a-0a15e0de0012")
 NOT_EFFECTIVENESS = ("Tested only against the examples shown. A valid, passing rule is not a proven one: "
                      "this is not a measured false-positive or detection rate.")
@@ -76,7 +76,8 @@ def _rule(case_id: str, mapping: Any, title: str, description: str, logsource: d
     }
 
 
-def _registry_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any]) -> tuple[Optional[dict[str, Any]], Any]:
+def _registry_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                        events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
     reg = next((o for o in evidence if o.evidence_type == "forensic.registry"), None)
     if reg is None:
         return None, "NO_TEMPLATE"
@@ -118,7 +119,8 @@ def _registry_candidate(case_id: str, mapping: Any, evidence: list[Any], inciden
             "evidence": [reg, image], "victim_values": [host, process, str(reg.attributes.get("key", "")).lower(), path.lower()]}, None
 
 
-def _domain_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any]) -> tuple[Optional[dict[str, Any]], Any]:
+def _domain_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                      events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
     dns = next((o for o in evidence if o.evidence_type == "network.dns" and o.attributes.get("query")), None)
     if dns is None:
         return None, "NO_TEMPLATE"
@@ -151,9 +153,58 @@ def _domain_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_
     return {"rule": rule, "tests": tests, "behaviour": "domain_indicator", "indicator": True, "evidence": [dns], "victim_values": []}, None
 
 
+# The interpreters EP-T1047-WMI-PROVIDER-SPAWN matches (correlation/mitre_endpoint.py _wmi_spawn); kept in step with that rule.
+WMI_CHILDREN = ("\\cmd.exe", "\\powershell.exe", "\\pwsh.exe", "\\wscript.exe", "\\cscript.exe", "\\mshta.exe", "\\rundll32.exe",
+                "\\regsvr32.exe")
+
+
+def _source_field(event: Any, name: str) -> str:
+    return next((v for k, v in getattr(event, "source_fields", ()) if k == name), "")
+
+
+def _wmi_spawn_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                         events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
+    """Process lineage (DE-0): a script interpreter whose parent is the WMI provider host. Parent and child image only."""
+    keys = set(mapping.evidence_keys)
+    ev = next((e for e in events if e.event_key in keys and e.process_name
+               and _source_field(e, "ParentImage").lower().endswith("\\wmiprvse.exe")), None)
+    if ev is None:
+        return None, "NO_TEMPLATE"
+    parent = _source_field(ev, "ParentImage")
+    child = str(ev.process_name)
+    rule = _rule(
+        case_id, mapping,
+        title="Script Interpreter Started by the WMI Provider Host",
+        description="Candidate from case evidence: a command or script interpreter was started by WmiPrvSE.exe, which is how "
+                    "WMI-based remote execution and WMI event subscriptions run code. Requires analyst review.",
+        logsource={"category": "process_creation", "product": "windows"},
+        detection={
+            "selection_parent": {"ParentImage|endswith": "\\WmiPrvSE.exe"},
+            "selection_child": {"Image|endswith": list(WMI_CHILDREN)},
+            "condition": "selection_parent and selection_child",
+        },
+        falsepositives=["Configuration management, inventory or monitoring software that runs scripts through WMI"],
+    )
+    tests = [
+        {"name": "Observed in this case (parent and process name from the record)", "kind": "positive", "from_evidence": True,
+         "event": {"ParentImage": parent, "Image": "C:\\Windows\\System32\\" + child}},
+        {"name": "Another interpreter started the same way", "kind": "positive", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe", "Image": "C:\\Windows\\System32\\mshta.exe"}},
+        {"name": "The same interpreter started by a user from Explorer", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Windows\\explorer.exe", "Image": "C:\\Windows\\System32\\" + child}},
+        {"name": "WMI starting an ordinary program", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe", "Image": "C:\\Program Files\\Vendor\\agent.exe"}},
+        {"name": "Parent whose name only ends the same way", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Tools\\NotWmiPrvSE.exe", "Image": "C:\\Windows\\System32\\" + child}},
+    ]
+    victim = [str(ev.host or "").lower(), str(ev.user or "").lower(), str(ev.command_line or "").lower()]
+    return {"rule": rule, "tests": tests, "behaviour": "process_lineage", "indicator": False, "evidence": [ev], "victim_values": victim}, None
+
+
 _TEMPLATES = {
     "MAP-T1547.001-REGISTRY-RUN-KEY": _registry_candidate,
     "MAP-T1566.002-LINK-THEN-DNS": _domain_candidate,
+    "EP-T1047-WMI-PROVIDER-SPAWN": _wmi_spawn_candidate,
 }
 
 
@@ -188,6 +239,14 @@ def _fp_assessment(rule: dict[str, Any], tests: list[dict[str, Any]], victim_val
             "benign_examples_matched": sum(1 for t in negatives if t["matched"]), "statement": NOT_EFFECTIVENESS}
 
 
+def _evidence_ref(o: Any) -> dict[str, Any]:
+    """Reference to the preserved record behind a canonical observation or a SIEM/Sysmon event."""
+    if hasattr(o, "event_key"):
+        return {"evidence_id": str(o.event_key), "evidence_type": o.evidence_type or f"{o.source_type} event {o.source_event_id}",
+                "source_system": o.source_type, "raw_sha256": o.raw_sha256}
+    return {"evidence_id": str(o.key), "evidence_type": o.evidence_type, "source_system": o.source_system, "raw_sha256": o.raw_sha256}
+
+
 def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
     """Candidates and abstentions for every rule-matched finding of a deterministic investigation result."""
     candidates: list[dict[str, Any]] = []
@@ -209,7 +268,7 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
                     code = "NO_TEMPLATE"
                 else:
                     evidence = [by_key[k] for k in mapping.evidence_keys if k in by_key]
-                    built, code = template(case_id, mapping, evidence, list(analysis.observations))
+                    built, code = template(case_id, mapping, evidence, list(analysis.observations), tuple(analysis.events))
             if built is None:
                 if (mapping.rule_id, code) not in seen_abstentions:
                     seen_abstentions.add((mapping.rule_id, code))
@@ -238,8 +297,7 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
                 "validation": validation,
                 "tests": tests,
                 "false_positive_assessment": fp,
-                "evidence": [{"evidence_id": str(o.key), "evidence_type": o.evidence_type, "source_system": o.source_system,
-                              "raw_sha256": o.raw_sha256} for o in built["evidence"] if o is not None],
+                "evidence": [_evidence_ref(o) for o in built["evidence"] if o is not None],
                 "limitation": mapping.limitation,
             })
     return {"schema": "detection-candidates-v1", "generator": GENERATOR_VERSION, "candidates": candidates,

@@ -163,6 +163,8 @@ def test_each_distinct_finding_value_gets_its_own_outcome():
         def __init__(self, key, query):
             self.key, self.attributes = key, {"query": query}
     class Incident:
+        events = ()
+
         def __init__(self, verdict, key, query):
             self.assessment, self.observations, self.mitre = Assessment(verdict), [Obs(key, query)], [Mapping(key)]
     class Result:
@@ -177,4 +179,45 @@ def test_an_over_long_or_deeply_nested_condition_is_an_error_not_a_crash():
     assert not validate_rule(deep)["passed"]
     negated = _rule(s={"query": "x"}, condition="not " * 5000 + "s")
     assert not validate_rule(negated)["passed"]
+
+
+def _sysmon(i, **f):
+    return {"SourceName": "Microsoft-Windows-Sysmon", "Channel": "Microsoft-Windows-Sysmon/Operational", "Hostname": "ws-fin-07",
+            "EventID": "1", "UtcTime": f"2026-01-02 03:04:{i:02d}.000", "ProcessGuid": "{00000000-0000-0000-0000-00000000%04d}" % i,
+            "ProcessId": str(100 + i), "User": "LAB\\carol", **f}
+
+
+WMI = "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+PS = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+WMI_CHAIN = [
+    _sysmon(1, Image=PS, CommandLine="powershell -nop -c whoami", ParentImage=WMI),
+    _sysmon(2, Image="C:\\Windows\\System32\\cmd.exe", CommandLine="cmd /c hostname", ParentImage=PS),
+]
+
+
+def test_process_lineage_wmi_spawn_becomes_a_portable_validated_rule():
+    out = _run(WMI_CHAIN)
+    c = next(c for c in out["candidates"] if c["technique_id"] == "T1047")
+    assert c["state"] == "VALIDATED" and c["behaviour"] == "process_lineage" and not c["indicator_rule"]
+    assert c["rule"]["logsource"] == {"category": "process_creation", "product": "windows"}
+    assert all(t["passed"] for t in c["tests"]) and sum(t["kind"] == "negative" for t in c["tests"]) == 3
+    detection = yaml.safe_dump(c["rule"]["detection"]).lower()
+    for victim_value in ("ws-fin-07", "carol", "whoami"):
+        assert victim_value not in detection
+    assert c["false_positive_assessment"]["band"] == "LOWER_RISK_UNMEASURED"
+    ev = c["evidence"]
+    assert len(ev) == 1 and ev[0]["source_system"] == "sysmon" and len(ev[0]["raw_sha256"]) == 64
+
+
+def test_the_same_interpreter_from_explorer_gets_no_wmi_rule():
+    out = _run([_sysmon(1, Image=PS, CommandLine="powershell -nop -c whoami", ParentImage="C:\\Windows\\explorer.exe")])
+    assert not any(c["technique_id"] == "T1047" for c in out["candidates"])
+
+
+def test_the_lineage_rule_matches_wmi_children_only():
+    c = next(c for c in _run(WMI_CHAIN)["candidates"] if c["technique_id"] == "T1047")
+    rule = c["rule"]
+    assert rule_matches(rule, {"ParentImage": "c:\\windows\\system32\\wbem\\wmiprvse.exe", "Image": "C:\\Windows\\System32\\cscript.exe"})
+    assert not rule_matches(rule, {"ParentImage": WMI, "Image": "C:\\Windows\\System32\\notepad.exe"})
+    assert not rule_matches(rule, {"ParentImage": "C:\\Windows\\System32\\svchost.exe", "Image": PS})
 
