@@ -328,7 +328,7 @@ def test_each_command_line_finding_becomes_a_portable_validated_rule(technique, 
     for victim_value in ("ws-fin-07", "carol", "198.51.100", "onedrivesync"):
         assert victim_value not in detection
     # very short switches (-e, /i:) are flagged honestly even though the program name narrows them
-    want = "HIGH_RISK" if technique in ("T1059.001", "T1218.010") else "LOWER_RISK_UNMEASURED"
+    want = "HIGH_RISK" if technique in ("T1059.001", "T1218.010", "T1218.005") else "LOWER_RISK_UNMEASURED"
     assert c["false_positive_assessment"]["band"] == want
 
 
@@ -344,3 +344,27 @@ def test_a_record_outside_the_portable_rule_abstains_with_a_reason(technique, im
     if technique != "T1564.003" or any(t == technique for t, _ in reasons):
         assert (technique, "OBSERVED_FORM_NOT_COVERED") in reasons, reasons
 
+
+@pytest.mark.parametrize("image,cmd", [
+    ("C:\\Tools\\procdump64.exe", "procdump64.exe -accepteula -ma lsass.exe C:\\Users\\Public\\l.dmp"),
+    (SYS32 + "rundll32.exe", "rundll32.exe C:\\windows\\System32\\comsvcs.dll, MiniDump 652 C:\\Users\\Public\\x.dmp full"),
+    ("C:\\Users\\Public\\m.exe", "m.exe \"privilege::debug\" \"sekurlsa::logonpasswords\" exit"),
+])
+def test_each_lsass_dump_form_gets_the_validated_rule(image, cmd):
+    out = _run([_sysmon(1, Image=image, CommandLine=cmd, ParentImage="C:\\Windows\\System32\\cmd.exe")])
+    c = next(c for c in out["candidates"] if c["technique_id"] == "T1003.001")
+    assert c["state"] == "VALIDATED" and all(t["passed"] for t in c["tests"]), [(t["name"], t["passed"]) for t in c["tests"]]
+    detection = yaml.safe_dump(c["rule"]["detection"]).lower()
+    assert "public" not in detection and "652" not in detection and "carol" not in detection
+
+
+@pytest.mark.parametrize("technique,image,cmd", [
+    ("T1053.005", SYS32 + "schtasks.exe", "schtasks /create /sc minute /mo 30 /tn Upd /tr %APPDATA%\\upd.exe"),
+    ("T1053.005", SYS32 + "schtasks.exe", "schtasks /create /sc onstart /tn Svc /tr C:\\ProgramData\\svc.exe"),
+    ("T1218.005", SYS32 + "mshta.exe", "mshta.exe C:\\Users\\bob\\Downloads\\invoice.hta"),
+])
+def test_review_found_attacker_forms_now_get_a_rule(technique, image, cmd):
+    out = _run([_sysmon(1, Image=image, CommandLine=cmd, ParentImage="C:\\Windows\\explorer.exe")])
+    c = next(c for c in out["candidates"] if c["technique_id"] == technique)
+    assert c["state"] == "VALIDATED" and all(t["passed"] for t in c["tests"])
+    assert "bob" not in yaml.safe_dump(c["rule"]["detection"]).lower()

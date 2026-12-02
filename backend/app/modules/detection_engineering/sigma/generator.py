@@ -334,7 +334,8 @@ _CMD_SPECS: dict[str, dict[str, Any]] = {
                        "from a quick look at the command line. Not covered: tabs or several spaces before the encoded text.",
         "selections": {"selection_switch": {"CommandLine|contains": ["-e ", "-ec ", "-en ", "-enc ", "-enco ", "-encod ", "-encode ",
                                                                      "-encoded ", "-encodedcommand "]}},
-        "falsepositives": ["Management agents and installers that pass scripts to PowerShell in encoded form"],
+        "falsepositives": ["Management agents and installers that pass scripts to PowerShell in encoded form",
+                           "A script's own -e argument given after -File or -Command (the rule cannot check for Base64 text)"],
         "behaviour": "obfuscated_execution",
         "positive": ("pwsh.exe", "pwsh -NoProfile -EncodedCommand SQBFAFgAIAAoAE4AZQB3AA=="),
         "negatives": [("Execution policy switch, no encoded text", "powershell.exe", "powershell -ExecutionPolicy Bypass -File C:\\Scripts\\a.ps1"),
@@ -346,12 +347,14 @@ _CMD_SPECS: dict[str, dict[str, Any]] = {
         "title": "Scheduled Task Created to Run a Script or From a User-Writable Folder",
         "description": "Candidate from case evidence: schtasks created a task whose action starts a script interpreter or a "
                        "program in a user-writable folder, a common way to keep malware running. Tasks for installed software "
-                       "are left out on purpose.",
+                       "are left out on purpose. Not covered: an action on a network share, and tasks defined by an /xml file.",
         "selections": {"selection_create": {"CommandLine|contains": "/create"},
                        "selection_action": {"CommandLine|contains": ["powershell", "pwsh", "cmd /c", "cmd.exe /c", "mshta", "wscript",
                                                                      "cscript", "rundll32", "\\appdata\\", "\\users\\public\\",
-                                                                     "\\temp\\", "\\downloads\\"]}},
-        "falsepositives": ["Administrators scheduling maintenance scripts", "Per-user updaters installed under AppData"],
+                                                                     "\\temp\\", "\\downloads\\", "%appdata%", "%localappdata%",
+                                                                     "%temp%", "\\programdata\\"]}},
+        "falsepositives": ["Administrators scheduling maintenance scripts", "Per-user updaters installed under AppData",
+                           "A task whose name contains an interpreter word, such as PowerShell", "Installers staging in C:\\Windows\\Temp"],
         "behaviour": "scheduled_task_persistence",
         "positive": ("schtasks.exe", "schtasks /create /sc onlogon /tn Updater /tr \"C:\\Users\\dave\\AppData\\Roaming\\upd.exe\""),
         "negatives": [("Task for installed software", "schtasks.exe", "schtasks /create /sc daily /tn VendorUpdate /tr \"C:\\Program Files\\Vendor\\update.exe\""),
@@ -362,9 +365,13 @@ _CMD_SPECS: dict[str, dict[str, Any]] = {
         "exes": ("mshta.exe",),
         "title": "Mshta Running Inline Script or a Remote Address",
         "description": "Candidate from case evidence: mshta.exe was given inline script or a web address, a way to run code "
-                       "through a signed system binary. Local .hta files are left out on purpose, because line-of-business "
-                       "applications use them.",
-        "selections": {"selection_target": {"CommandLine|contains": ["vbscript:", "javascript:", "http://", "https://"]}},
+                       "through a signed system binary, or an .hta file opened from a user-writable folder. Not covered: an .hta on a network share. "
+                       ".hta files in installed-software folders are left out on purpose, because line-of-business applications use them.",
+        "selections": {"selection_target": {"CommandLine|contains": ["vbscript:", "javascript:", "http://", "https://"]},
+                       "selection_hta": {"CommandLine|contains": ".hta"},
+                       "selection_writable": {"CommandLine|contains": ["\\downloads\\", "\\appdata\\", "\\temp\\", "\\users\\public\\",
+                                                                       "\\desktop\\"]}},
+        "condition": "selection_image and (selection_target or (selection_hta and selection_writable))",
         "falsepositives": ["Internal web applications launched through mshta from an intranet address"],
         "behaviour": "proxy_execution",
         "positive": ("mshta.exe", "mshta.exe vbscript:Execute(\"CreateObject(\"\"WScript.Shell\"\").Run \"\"calc\"\"\")(window.close)"),
@@ -400,7 +407,7 @@ def _command_line_candidate(case_id: str, mapping: Any, evidence: list[Any], inc
         case_id, mapping, title=spec["title"], description=spec["description"] + " Requires analyst review.",
         logsource={"category": "process_creation", "product": "windows"},
         detection={"selection_image": {"Image|endswith": ["\\" + x for x in spec["exes"]]}, **spec["selections"],
-                   "condition": " and ".join(["selection_image"] + names)},
+                   "condition": spec.get("condition") or " and ".join(["selection_image"] + names)},
         falsepositives=list(spec["falsepositives"]),
     )
     ev = next((e for e in hits if rule_matches(rule, {"Image": SYS32 + e.process_name, "CommandLine": str(e.command_line)})), None)
@@ -418,6 +425,50 @@ def _command_line_candidate(case_id: str, mapping: Any, evidence: list[Any], inc
     return {"rule": rule, "tests": tests, "behaviour": spec["behaviour"], "indicator": False, "evidence": [ev], "victim_values": victim}, None
 
 
+def _lsass_dump_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                          events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
+    """The three command forms EP-T1003.001-DUMP-COMMAND recognises, as one rule. Shows the command, not a successful dump."""
+    keys = set(mapping.evidence_keys)
+    hits = [e for e in events if e.event_key in keys and e.command_line]
+    if not hits:
+        return None, "NO_TEMPLATE"
+    rule = _rule(
+        case_id, mapping,
+        title="Command to Dump LSASS Memory",
+        description="Candidate from case evidence: a command that dumps the memory of lsass.exe, where Windows keeps logon "
+                    "credentials: procdump aimed at lsass, rundll32 calling comsvcs MiniDump, or the mimikatz sekurlsa syntax. "
+                    "It shows the command was run, not that a dump succeeded. Not covered: renamed tools, lsass named only "
+                    "by its process id in a procdump command, and the comsvcs export called by ordinal (#24). Requires analyst review.",
+        logsource={"category": "process_creation", "product": "windows"},
+        detection={
+            "selection_procdump": {"Image|endswith": ["\\procdump.exe", "\\procdump64.exe"], "CommandLine|contains": "lsass"},
+            "selection_rundll32": {"Image|endswith": "\\rundll32.exe"},
+            "selection_comsvcs": {"CommandLine|contains": "comsvcs"},
+            "selection_minidump": {"CommandLine|contains": "minidump"},
+            "selection_sekurlsa": {"CommandLine|contains": "sekurlsa::"},
+            "condition": "selection_procdump or (selection_rundll32 and selection_comsvcs and selection_minidump) or selection_sekurlsa",
+        },
+        falsepositives=["Administrators or support staff capturing an lsass dump for a crash investigation"],
+    )
+    ev = next((e for e in hits if rule_matches(rule, {"Image": SYS32 + str(e.process_name or ""), "CommandLine": str(e.command_line)})), None)
+    if ev is None:
+        return None, "OBSERVED_FORM_NOT_COVERED"
+    tests = [
+        {"name": "Observed in this case (command line from the record)", "kind": "positive", "from_evidence": True,
+         "event": {"Image": SYS32 + str(ev.process_name or ""), "CommandLine": str(ev.command_line)}},
+        {"name": "The comsvcs MiniDump form", "kind": "positive", "from_evidence": False,
+         "event": {"Image": SYS32 + "rundll32.exe", "CommandLine": "rundll32.exe C:\\Windows\\System32\\comsvcs.dll, MiniDump 624 C:\\Temp\\out.dmp full"}},
+        {"name": "Procdump capturing a web server process", "kind": "negative", "from_evidence": False,
+         "event": {"Image": "C:\\Tools\\procdump64.exe", "CommandLine": "procdump64.exe -ma w3wp.exe C:\\Dumps\\w3wp.dmp"}},
+        {"name": "Rundll32 loading comsvcs for something else", "kind": "negative", "from_evidence": False,
+         "event": {"Image": SYS32 + "rundll32.exe", "CommandLine": "rundll32.exe comsvcs.dll,DllRegisterServer"}},
+        {"name": "An editor opening a document about lsass", "kind": "negative", "from_evidence": False,
+         "event": {"Image": SYS32 + "notepad.exe", "CommandLine": "notepad.exe C:\\Notes\\lsass-hardening.txt"}},
+    ]
+    victim = [str(ev.host or "").lower(), str(ev.user or "").lower(), str(ev.command_line or "").lower()]
+    return {"rule": rule, "tests": tests, "behaviour": "credential_dumping", "indicator": False, "evidence": [ev], "victim_values": victim}, None
+
+
 _TEMPLATES = {
     "MAP-T1547.001-REGISTRY-RUN-KEY": _registry_candidate,
     "MAP-T1566.002-LINK-THEN-DNS": _domain_candidate,
@@ -425,6 +476,7 @@ _TEMPLATES = {
     "EP-T1105-CERTUTIL-DOWNLOAD": _certutil_download_candidate,
     "MAP-T1098.003-CLOUD-ROLE-ASSIGNED": _cloud_role_candidate,
     **{rule_id: _command_line_candidate for rule_id in _CMD_SPECS},
+    "EP-T1003.001-DUMP-COMMAND": _lsass_dump_candidate,
 }
 
 
