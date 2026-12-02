@@ -905,6 +905,7 @@ export interface DetectionCandidate {
   false_positive_assessment: { band: string; risks: string[]; benign_examples_tried: number; benign_examples_matched: number; statement: string };
   evidence: { evidence_id: string; evidence_type: string; source_system: string; raw_sha256: string }[];
   limitation: string;
+  also_in_incidents?: number[];
   review?: DetectionReview;
 }
 

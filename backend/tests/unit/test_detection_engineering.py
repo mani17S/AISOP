@@ -297,3 +297,11 @@ def test_the_cloud_template_finds_the_qualifying_call_and_names_the_right_reason
     assert any(c["technique_id"] == "T1098.003" for c in out["candidates"])
     only_put = _run(_with_cloud_change("PutUserPolicy", "inline-x"))
     assert ("T1098.003", "NO_TEMPLATE") in {(a["technique_id"], a["reason_code"]) for a in only_put["abstentions"]}
+
+
+def test_the_same_rule_in_two_incidents_keeps_both_incidents_evidence():
+    late = [_sysmon(40, Image=PS, CommandLine="powershell -c hostname", ParentImage=WMI, Hostname="ws-ops-03")]
+    late[0]["UtcTime"] = "2026-01-02 09:30:40.000"
+    out = _run(WMI_CHAIN + late)
+    wmi = [c for c in out["candidates"] if c["technique_id"] == "T1047"]
+    assert len(wmi) == 1 and wmi[0]["also_in_incidents"] == [3] and len(wmi[0]["evidence"]) == 2

@@ -360,7 +360,7 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
     """Candidates and abstentions for every rule-matched finding of a deterministic investigation result."""
     candidates: list[dict[str, Any]] = []
     abstentions: list[dict[str, Any]] = []
-    seen_rules: set[str] = set()
+    seen_rules: dict[str, dict[str, Any]] = {}
     seen_abstentions: set[tuple[str, str]] = set()
     for index, analysis in enumerate(result.incidents):
         verdict = analysis.assessment.verdict.value
@@ -385,9 +385,13 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
                 continue
             rule = built["rule"]
             text = serialize(rule)
-            if text in seen_rules:
+            if text in seen_rules:  # the same rule from another incident: keep that incident's evidence, not a second copy
+                first = seen_rules[text]
+                known = {e["evidence_id"] for e in first["evidence"]}
+                first["evidence"] += [r for r in (_evidence_ref(o) for o in built["evidence"] if o is not None) if r["evidence_id"] not in known]
+                if index + 1 not in first["also_in_incidents"] and index + 1 != first["incident"]:
+                    first["also_in_incidents"].append(index + 1)
                 continue
-            seen_rules.add(text)
             validation = validate_rule(yaml.safe_load(text))
             tests = []
             for t in built["tests"]:
@@ -408,6 +412,8 @@ def detection_candidates(case_id: str, result: Any) -> dict[str, Any]:
                 "false_positive_assessment": fp,
                 "evidence": [_evidence_ref(o) for o in built["evidence"] if o is not None],
                 "limitation": mapping.limitation,
+                "also_in_incidents": [],
             })
+            seen_rules[text] = candidates[-1]
     return {"schema": "detection-candidates-v1", "generator": GENERATOR_VERSION, "candidates": candidates,
             "abstentions": abstentions, "statement": NOT_EFFECTIVENESS}

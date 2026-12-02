@@ -610,6 +610,13 @@ describe('Detection rules tab', () => {
     assert.ok(!html.includes('<script>'), 'evidence-derived text is escaped');
   });
 
+  it('says when the same behaviour was found in another incident', () => {
+    const merged = { ...data, candidates: [{ ...data.candidates[0], also_in_incidents: [3] }] };
+    const html = renderToStaticMarkup(<AuthProvider><DetectionRules caseId="c" initial={merged} /></AuthProvider>);
+    assert.ok(html.includes('The same behaviour was found in incident 3'));
+    assert.ok(!renderToStaticMarkup(<AuthProvider><DetectionRules caseId="c" initial={data} /></AuthProvider>).includes('The same behaviour'));
+  });
+
   it('offers only the button before a run', () => {
     const html = renderToStaticMarkup(<AuthProvider><DetectionRules caseId="c" /></AuthProvider>);
     assert.ok(html.includes('Generate candidate rules') && !html.includes('No rule written'));

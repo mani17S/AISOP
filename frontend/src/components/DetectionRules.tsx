@@ -104,6 +104,7 @@ const Candidate: React.FC<{ c: DetectionCandidate; caseId: string; canReview: bo
     </div>
     <p className="case-verdict-meta">
       From finding <span className="mono">{c.technique_id}</span> {c.technique_name} (incident {c.incident}, verdict {c.verdict}).
+      {c.also_in_incidents && c.also_in_incidents.length > 0 && ` The same behaviour was found in incident ${c.also_in_incidents.join(', ')}; its evidence is listed too.`}
       {c.indicator_rule ? ' Indicator rule: matches only this value.' : ''}
     </p>
     <pre className="detection-yaml" aria-label="Sigma rule">{c.sigma_yaml}</pre>
