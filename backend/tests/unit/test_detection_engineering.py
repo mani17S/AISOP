@@ -383,3 +383,27 @@ def test_every_recovery_inhibition_tool_gets_the_same_rule(image, cmd):
     c = next(c for c in out["candidates"] if c["technique_id"] == "T1490")
     assert c["state"] == "VALIDATED" and all(t["passed"] for t in c["tests"])
     assert c["rule"]["detection"]["condition"] == "1 of selection_*" and "selection_image" not in c["rule"]["detection"]
+
+
+def test_office_spawning_an_interpreter_becomes_a_portable_rule():
+    word = "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    out = _run([_sysmon(1, Image="C:\\Windows\\System32\\cmd.exe", CommandLine="cmd /c C:\\Users\\carol\\AppData\\Local\\Temp\\inv.bat",
+                        ParentImage=word)])
+    c = next(c for c in out["candidates"] if c["technique_id"] == "T1204.002")
+    assert c["state"] == "VALIDATED" and c["behaviour"] == "process_lineage"
+    assert all(t["passed"] for t in c["tests"]) and sum(t["kind"] == "negative" for t in c["tests"]) == 3
+    detection = yaml.safe_dump(c["rule"]["detection"]).lower()
+    for victim_value in ("ws-fin-07", "carol", "inv.bat"):
+        assert victim_value not in detection
+    assert c["false_positive_assessment"]["band"] == "LOWER_RISK_UNMEASURED"
+    assert rule_matches(c["rule"], {"ParentImage": "c:\\program files\\microsoft office\\root\\office16\\onenote.exe",
+                                    "Image": "C:\\Windows\\System32\\certutil.exe"})
+    assert not rule_matches(c["rule"], {"ParentImage": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                                        "Image": "C:\\Windows\\System32\\cmd.exe"})
+
+
+def test_office_template_lists_match_the_mapping_rule():
+    from app.modules.correlation.mitre_endpoint import OFFICE_CHILDREN, OFFICE_PARENTS
+    from app.modules.detection_engineering.sigma.generator import OFFICE_CHILDREN_SHOWN, OFFICE_PARENTS_SHOWN
+    assert {p.strip("\\").lower() for p in OFFICE_PARENTS_SHOWN} == set(OFFICE_PARENTS)
+    assert {c.strip("\\").lower() for c in OFFICE_CHILDREN_SHOWN} == set(OFFICE_CHILDREN)

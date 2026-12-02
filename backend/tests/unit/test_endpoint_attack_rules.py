@@ -1,5 +1,5 @@
 """
-Endpoint ATT&CK rules (backend/app/modules/correlation/mitre_endpoint.py, table endpoint-attack-v1).
+Endpoint ATT&CK rules (backend/app/modules/correlation/mitre_endpoint.py, table endpoint-attack-v2).
 
 Every rule has at least one positive case (the technique's canonical form) and one benign look-alike that must NOT fire, because a rule that fires on everything
 proves nothing. The cases use public technique definitions and invented hosts and paths, not captured data. Typed-field rules are driven through the real
@@ -159,7 +159,7 @@ def test_source_fields_are_bounded_whitelisted_and_never_an_entity():
 def test_table_integrity():
     ids = [r.rule_id for r in ENDPOINT_RULES]
     assert len(ids) == len(set(ids))
-    assert ENDPOINT_MAPPING_VERSION == "endpoint-attack-v1"
+    assert ENDPOINT_MAPPING_VERSION == "endpoint-attack-v2"
     assert all(r.limitation and r.tactics and r.technique_name for r in ENDPOINT_RULES)
     assert all(r.rule_id.startswith("EP-") for r in ENDPOINT_RULES)
 
@@ -169,3 +169,30 @@ def test_duplicate_records_are_one_piece_of_evidence():
     norm = normalize_records([rec, dict(rec), dict(rec)])
     mapped = [m for m in map_endpoint_techniques(norm.events) if m.technique_id == "T1053.005"]
     assert len(mapped) == 1 and mapped[0].independent_evidence_count == 1
+
+
+WORD = "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+
+
+@pytest.mark.parametrize("parent,image", [
+    (WORD, SYS + "cmd.exe"),
+    ("C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE", SYS + "WindowsPowerShell\\v1.0\\powershell.exe"),
+    ("C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE", SYS + "mshta.exe"),
+])
+def test_office_program_starting_an_interpreter_maps_to_user_execution(parent, image):
+    assert "T1204.002" in _techniques([_proc(1, image, "x", parent=parent)])
+
+
+@pytest.mark.parametrize("parent,image", [
+    (WORD, SYS + "splwow64.exe"),                                   # Office print helper, not an interpreter
+    ("C:\\Windows\\explorer.exe", SYS + "cmd.exe"),                 # the user started the shell
+    ("C:\\Tools\\notwinword.exe", SYS + "cmd.exe"),                 # a name that only ends like Word
+    ("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", SYS + "cmd.exe"),  # browsers are excluded (ADR-019)
+])
+def test_office_rule_ignores_look_alikes_and_browsers(parent, image):
+    assert "T1204.002" not in _techniques([_proc(1, image, "x", parent=parent)])
+
+
+def test_office_rule_needs_sysmon_lineage_not_4688():
+    rec = _security("4688", 1, NewProcessName=SYS + "cmd.exe", ParentProcessName=WORD, CommandLine="cmd /c x", SubjectUserName="u", NewProcessId="0x10")
+    assert "T1204.002" not in _techniques([rec])

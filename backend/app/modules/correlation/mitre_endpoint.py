@@ -1,10 +1,11 @@
 r"""
-Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v1``), same contract as ``mitre`` (attack-map-v1, ADR-009).
+Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v2``), same contract as ``mitre`` (attack-map-v1, ADR-009).
 
 Why a third table: the original six rules recovered 0 of 50 techniques documented by the authors of public attack captures (OTRF Security-Datasets,
 2026-11-24 baseline, docs/10_Research/Detection_Engineering_Evaluation.md). This table is written from the public definitions of each technique (what the
 technique IS and the canonical way it appears in process and registry telemetry), NOT from tool names. It was developed on one half of the public datasets and
-scored once on the other half after being frozen.
+scored once on the other half after being frozen as ``endpoint-attack-v1``. ``v2`` adds one rule (EP-T1204.002, ADR-019) that the held-out
+score does not cover; the published score stays tied to the v1 file hash.
 
 Rule kinds, stated so a reader knows how much each one proves:
 * command-line rules: a named system binary run with arguments that are the technique's defining form (``schtasks /create``, ``reg save hklm\sam``). They
@@ -24,7 +25,7 @@ from typing import Callable, Optional
 from app.modules.correlation.mitre import Rule, map_techniques
 from app.modules.correlation.models import CorrelationEvent, MitreMapping
 
-ENDPOINT_MAPPING_VERSION = "endpoint-attack-v1"
+ENDPOINT_MAPPING_VERSION = "endpoint-attack-v2"
 
 _Match = Callable[[list[CorrelationEvent]], list[CorrelationEvent]]
 _I = re.IGNORECASE
@@ -141,6 +142,17 @@ def _wmi_spawn(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
     return [e for e in evs if _is(e, "sysmon", "1") and e.process_name in interpreters and _sf(e, "ParentImage").lower().endswith("\\wmiprvse.exe")]
 
 
+# Office programs and the interpreters or proxy binaries they should not normally start (ADR-019).
+OFFICE_PARENTS = frozenset({"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "msaccess.exe", "mspub.exe", "onenote.exe"})
+OFFICE_CHILDREN = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe",
+                             "certutil.exe"})
+
+
+def _office_spawn(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    return [e for e in evs if _is(e, "sysmon", "1") and e.process_name in OFFICE_CHILDREN
+            and _sf(e, "ParentImage").lower().replace("/", "\\").rsplit("\\", 1)[-1] in OFFICE_PARENTS]
+
+
 _NET = frozenset({"net.exe", "net1.exe"})
 _PS = frozenset({"powershell.exe", "pwsh.exe"})
 _REG = frozenset({"reg.exe"})
@@ -202,6 +214,9 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
        "wmic.exe with a remote node or a process-creation call; administrators use wmic for inventory.", _cmd(frozenset({"wmic.exe"}), r"/node\s*:|process\s+call\s+create")),
     _R("EP-T1047-WMI-PROVIDER-SPAWN", "T1047", "Windows Management Instrumentation", ("execution",),
        "An interpreter started by WmiPrvSE.exe (Sysmon event 1 with ParentImage); management software also starts processes through WMI.", _wmi_spawn),
+    _R("EP-T1204.002-OFFICE-SPAWNS-INTERPRETER", "T1204.002", "User Execution: Malicious File", ("execution",),
+       "An Office program started a script interpreter (Sysmon event 1 with ParentImage). Macros and add-ins used for legitimate work do this; whether the "
+       "document was malicious is not established. Windows Security 4688 is not used because its parent field is missing on older systems.", _office_spawn),
     _R("EP-T1220-XSL-SCRIPT", "T1220", "XSL Script Processing", ("defense-evasion",),
        "wmic.exe with a /format stylesheet that is a URL or an .xsl file, or msxsl.exe; the stylesheet's content is not examined.",
        _either(_cmd(frozenset({"wmic.exe"}), r"/format\s*:\s*\"?(?:https?://|[^\s\"]+\.xsl)"), _proc(frozenset({"msxsl.exe"})))),

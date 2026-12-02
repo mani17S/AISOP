@@ -36,7 +36,7 @@ def test_a_jsonl_export_produces_a_summary_and_incident_reports(tmp_path, capsys
     assert "Records read: 3 (lines that were not valid JSON: 1)" in summary
     assert "T1053.005" in summary and "EP-T1053.005-SCHTASKS-CREATE" in summary
     assert "Ledger hash chain verified: yes" in summary and "Input SHA-256:" in summary
-    assert "endpoint-attack-v1" in summary and "suff-v5" in summary
+    assert "endpoint-attack-v2" in summary and "suff-v5" in summary
     assert SECRET not in summary                                            # counts, names and pointers only
     reports = sorted(p.name for p in out.glob("incident_*.md"))
     assert reports and all(name.endswith(("_limited.md", "_sufficient.md", "_insufficient.md")) for name in reports)

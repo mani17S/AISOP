@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-019 |
-| **Status** | **PROPOSED 2026-12-02.** Not implemented. Needs the owner's decision on the three questions at the end. |
+| **Status** | **APPROVED 2026-12-02** by the owner ("continue and go ahed with one by one"). Question 1 implemented (table `endpoint-attack-v2`); question 2 held, see Decision. |
 | **Date** | 2026-12-02 |
 | **Relates to** | ADR-009 (deterministic ATT&CK mapping), ADR-012 (Detection Engineering), `backend/app/modules/correlation/mitre_endpoint.py` (table `endpoint-attack-v1`), `docs/10_Research/Detection_Engineering_Evaluation.md` (frozen-table held-out result), `docs/Detection_Engineering/DETECTION_ENGINEERING_ROADMAP.md` |
 | **Would change** | One new rule in the endpoint table, which becomes `endpoint-attack-v2`; one new detection template; possibly the investigation fingerprint (question 2). |
@@ -41,4 +41,7 @@ The held-out result stays the published number and keeps referring to `endpoint-
 3. **Timing:** do question 2 now, or after the panel demos? If the panel is soon, waiting keeps the approved demo rules intact; the gap is then a stated limitation.
 
 ## Decision
-Pending.
+Approved 2026-12-02, to be taken one item at a time.
+1. **Rule and template: IMPLEMENTED.** `EP-T1204.002-OFFICE-SPAWNS-INTERPRETER` in `mitre_endpoint.py` (table now `endpoint-attack-v2`) and `_office_spawn_candidate` in `sigma/generator.py`, with unit tests for the positives, the look-alikes, browsers and 4688. A test keeps the template's two lists equal to the mapping rule's. Existing rule text and existing approvals are unchanged, because the candidates are re-derived from the stored records and the earlier rules' bytes did not change.
+2. **Fingerprint: HELD.** Checked in code before acting: `_detection_payload` refuses candidates whenever the stored fingerprint differs from the recomputed one. Adding the table versions would make every case refuse candidates until it is re-run, and the re-run would turn the demo approvals into `stale`. Bringing them back needs the owner to approve again on screen, a human step an agent must not do. Until then the gap is a stated limitation: after an endpoint or domain table change, a stored investigation still looks current, while its detection candidates already use the new table.
+3. **Timing:** item 2 waits for the owner to say "do the fingerprint now" (and to re-approve the demo rules afterwards) or for the end of the demos (30 Dec 2026).

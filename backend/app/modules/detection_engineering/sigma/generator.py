@@ -203,6 +203,50 @@ def _wmi_spawn_candidate(case_id: str, mapping: Any, evidence: list[Any], incide
     return {"rule": rule, "tests": tests, "behaviour": "process_lineage", "indicator": False, "evidence": [ev], "victim_values": victim}, None
 
 
+# The pairs EP-T1204.002-OFFICE-SPAWNS-INTERPRETER matches (correlation/mitre_endpoint.py); a unit test keeps the two in step.
+OFFICE_PARENTS_SHOWN = ("\\WINWORD.EXE", "\\EXCEL.EXE", "\\POWERPNT.EXE", "\\OUTLOOK.EXE", "\\MSACCESS.EXE", "\\MSPUB.EXE", "\\ONENOTE.EXE")
+OFFICE_CHILDREN_SHOWN = WMI_CHILDREN + ("\\certutil.exe",)
+
+
+def _office_spawn_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
+                            events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
+    """Process lineage (ADR-019): an Office program started a script interpreter. Parent and child image only."""
+    keys = set(mapping.evidence_keys)
+    ev = next((e for e in events if e.event_key in keys and e.process_name and _source_field(e, "ParentImage")), None)
+    if ev is None:
+        return None, "NO_TEMPLATE"
+    parent = _source_field(ev, "ParentImage")
+    child = str(ev.process_name)
+    rule = _rule(
+        case_id, mapping,
+        title="Office Program Starting a Script Interpreter",
+        description="Candidate from case evidence: an Office program started a command shell, script host or proxy binary, the "
+                    "usual first step after a malicious document or attachment is opened. Not covered: browsers, Office "
+                    "programs renamed or run from another name, and children outside the listed interpreters. Requires analyst review.",
+        logsource={"category": "process_creation", "product": "windows"},
+        detection={
+            "selection_parent": {"ParentImage|endswith": list(OFFICE_PARENTS_SHOWN)},
+            "selection_child": {"Image|endswith": list(OFFICE_CHILDREN_SHOWN)},
+            "condition": "selection_parent and selection_child",
+        },
+        falsepositives=["Macros or add-ins used for legitimate work that start a script"],
+    )
+    tests = [
+        {"name": "Observed in this case (parent and process name from the record)", "kind": "positive", "from_evidence": True,
+         "event": {"ParentImage": parent, "Image": "C:\\Windows\\System32\\" + child}},
+        {"name": "Another Office program and interpreter", "kind": "positive", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE", "Image": "C:\\Windows\\System32\\wscript.exe"}},
+        {"name": "Office starting its print helper", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE", "Image": "C:\\Windows\\splwow64.exe"}},
+        {"name": "The same interpreter started by a user from Explorer", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Windows\\explorer.exe", "Image": "C:\\Windows\\System32\\" + child}},
+        {"name": "Parent whose name only ends like Word", "kind": "negative", "from_evidence": False,
+         "event": {"ParentImage": "C:\\Tools\\notwinword.exe", "Image": "C:\\Windows\\System32\\" + child}},
+    ]
+    victim = [str(ev.host or "").lower(), str(ev.user or "").lower(), str(ev.command_line or "").lower()]
+    return {"rule": rule, "tests": tests, "behaviour": "process_lineage", "indicator": False, "evidence": [ev], "victim_values": victim}, None
+
+
 def _certutil_download_candidate(case_id: str, mapping: Any, evidence: list[Any], incident_obs: list[Any],
                                  events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
     """certutil asked to fetch a URL (its URL-cache or CTL verification switch). The URL itself stays out of the rule."""
@@ -522,6 +566,7 @@ _TEMPLATES = {
     "MAP-T1547.001-REGISTRY-RUN-KEY": _registry_candidate,
     "MAP-T1566.002-LINK-THEN-DNS": _domain_candidate,
     "EP-T1047-WMI-PROVIDER-SPAWN": _wmi_spawn_candidate,
+    "EP-T1204.002-OFFICE-SPAWNS-INTERPRETER": _office_spawn_candidate,
     "EP-T1105-CERTUTIL-DOWNLOAD": _certutil_download_candidate,
     "MAP-T1098.003-CLOUD-ROLE-ASSIGNED": _cloud_role_candidate,
     **{rule_id: _command_line_candidate for rule_id in _CMD_SPECS},

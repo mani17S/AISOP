@@ -90,7 +90,7 @@ For detailed specifications of the AI subsystem contracts, schemas, and implemen
 
 ## Case report severity and limits (2026-11-28)
 
-- Severity in the case report comes only from deterministic ATT&CK rule matches (`attack-map-v1`, `endpoint-attack-v1`, `domain-attack-v1`) over the stored records, combined with the recorded event outcomes. ATT&CK hypotheses and confidence from the model never set a tier; an unconfirmed hypothesis makes the result inconclusive and is disclosed as `AI_HYPOTHESIS_UNCONFIRMED`.
+- Severity in the case report comes only from deterministic ATT&CK rule matches (`attack-map-v1`, `endpoint-attack-v2`, `domain-attack-v1`) over the stored records, combined with the recorded event outcomes. ATT&CK hypotheses and confidence from the model never set a tier; an unconfirmed hypothesis makes the result inconclusive and is disclosed as `AI_HYPOTHESIS_UNCONFIRMED`.
 - If the model's answer is only ungrounded (no claim survives verification), matched rules still set the severity; the report stays marked as deterministic fallback and says the AI analysis played no part. An answer rejected by guardrails, truncated context, or no matched rule stays inconclusive.
 - Case synthesis accepts at most 1,000 evidence items in the requested time window (413 otherwise).
 - `POST /reports/format` has no rule matches, so it does not raise severity.

@@ -1,18 +1,18 @@
 # Detection coverage and telemetry requirements (endpoint rule table)
 
-Generated from `backend/app/modules/correlation/mitre_endpoint.py` (table `endpoint-attack-v1`) by `backend/scripts/detection_coverage.py`; a test regenerates it and fails if this file differs. Do not edit by hand.
+Generated from `backend/app/modules/correlation/mitre_endpoint.py` (table `endpoint-attack-v2`) by `backend/scripts/detection_coverage.py`; a test regenerates it and fails if this file differs. Do not edit by hand.
 
 ## What this is for
 A rule can only fire if the telemetry it reads exists. Before a pilot, a detection engineer checks that each source below is collected and forwarded in the form the rules read. This document lists the rules that exist and the logging they depend on; it is **not** a claim that a technique is detected.
 
 Measured result, for context (`docs/10_Research/Detection_Engineering_Evaluation.md`): on the held-out half of public attack captures labelled by their own authors, the rules recovered 11 of 34 documented techniques (32%; interval about 19% to 49%). Lateral movement, Kerberos and in-memory techniques are mostly not covered, and several captures lacked the telemetry altogether.
 
-The table has 39 rules covering 36 techniques: T1003.001, T1003.002, T1003.003, T1012, T1021.002, T1021.006, T1037.001, T1047, T1053.005, T1055, T1059.001, T1069.001, T1069.002, T1070.001, T1087.002, T1105, T1136.001, T1140, T1197, T1218.001, T1218.002, T1218.003, T1218.004, T1218.005, T1218.007, T1218.008, T1218.009, T1218.010, T1218.011, T1220, T1490, T1518, T1543.003, T1547.001, T1548.002, T1562.002.
+The table has 40 rules covering 37 techniques: T1003.001, T1003.002, T1003.003, T1012, T1021.002, T1021.006, T1037.001, T1047, T1053.005, T1055, T1059.001, T1069.001, T1069.002, T1070.001, T1087.002, T1105, T1136.001, T1140, T1197, T1204.002, T1218.001, T1218.002, T1218.003, T1218.004, T1218.005, T1218.007, T1218.008, T1218.009, T1218.010, T1218.011, T1220, T1490, T1518, T1543.003, T1547.001, T1548.002, T1562.002.
 
 ## Logging to enable, and how many rules depend on it
 | Telemetry | Rules |
 |---|---|
-| Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | 34 |
+| Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | 35 |
 | Sysmon event 13 (registry value set) | 3 |
 | Process creation (Sysmon event 1 or Windows Security 4688); the command line is not needed | 1 |
 | Sysmon event 1 with ParentImage | 1 |
@@ -48,6 +48,7 @@ Notes a detection engineer should act on:
 | `EP-T1218.008-ODBCCONF` | T1218.008 System Binary Proxy Execution: Odbcconf | defense-evasion | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | odbcconf.exe asked to register a DLL; database administrators use odbcconf for other actions. |
 | `EP-T1047-WMIC-REMOTE-OR-CREATE` | T1047 Windows Management Instrumentation | execution | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | wmic.exe with a remote node or a process-creation call; administrators use wmic for inventory. |
 | `EP-T1047-WMI-PROVIDER-SPAWN` | T1047 Windows Management Instrumentation | execution | Sysmon event 1 with ParentImage | An interpreter started by WmiPrvSE.exe (Sysmon event 1 with ParentImage); management software also starts processes through WMI. |
+| `EP-T1204.002-OFFICE-SPAWNS-INTERPRETER` | T1204.002 User Execution: Malicious File | execution | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | An Office program started a script interpreter (Sysmon event 1 with ParentImage). Macros and add-ins used for legitimate work do this; whether the document was malicious is not established. Windows Security 4688 is not used because its parent field is missing on older systems. |
 | `EP-T1220-XSL-SCRIPT` | T1220 XSL Script Processing | defense-evasion | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | wmic.exe with a /format stylesheet that is a URL or an .xsl file, or msxsl.exe; the stylesheet's content is not examined. |
 | `EP-T1053.005-SCHTASKS-CREATE` | T1053.005 Scheduled Task/Job: Scheduled Task | execution, persistence, privilege-escalation | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | schtasks.exe creating a task; administrators and installers create tasks, and the task's action is not judged. |
 | `EP-T1543.003-SERVICE-BINPATH` | T1543.003 Create or Modify System Process: Windows Service | persistence, privilege-escalation | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | sc.exe creating a service or changing its binary path; installers and administrators do this. |
