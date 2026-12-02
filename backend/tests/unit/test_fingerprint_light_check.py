@@ -177,6 +177,15 @@ def test_fingerprint_from_pairs_is_the_single_computation():
     assert svc.fingerprint_from_pairs(pairs, False) != svc.fingerprint_from_pairs(pairs[:-1], False)
 
 
+@pytest.mark.parametrize("name", ["ENDPOINT_MAPPING_VERSION", "DOMAIN_MAPPING_VERSION", "MAPPING_VERSION"])
+def test_a_rule_table_version_change_makes_the_fingerprint_differ(monkeypatch, name):
+    """ADR-019: a stored investigation must look stale after any ATT&CK rule table changes, not only the original one."""
+    pairs = [(str(uuid.uuid4()), "1" * 64)]
+    before = MultiSourceInvestigationService.fingerprint_from_pairs(pairs, False)
+    monkeypatch.setattr(svc_mod, name, getattr(svc_mod, name) + "-changed")
+    assert MultiSourceInvestigationService.fingerprint_from_pairs(pairs, False) != before
+
+
 # ── (c) behaviour is unchanged ───────────────────────────────────────────────
 @pytest.mark.anyio
 async def test_evidence_changed_protection_still_raises_and_stores_nothing(db_session, app_instance, monkeypatch):

@@ -243,6 +243,8 @@ class MultiSourceInvestigationService:
         items = sorted(pairs)
         blob = json.dumps(
             {"evidence": items, "use_llm": use_llm, "workflow": WORKFLOW_VERSION, "mapping": MAPPING_VERSION,
+             # ADR-019: a change to either rule table must make a stored investigation stale, like a change to the original table.
+             "endpoint_mapping": ENDPOINT_MAPPING_VERSION, "domain_mapping": DOMAIN_MAPPING_VERSION,
              "rules": SUFFICIENCY_RULE_VERSION},
             sort_keys=True,
         )
