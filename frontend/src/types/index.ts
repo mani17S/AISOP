@@ -936,7 +936,7 @@ export interface IntegrityCheck {
   changed: string[];
   missing: string[];
   truncated: boolean;
-  anchor: { status: 'matches' | 'differs' | 'no_investigation' | 'not_checked_truncated'; investigation_id: string | null; investigated_at: string | null };
+  anchor: { status: 'matches' | 'differs' | 'no_investigation' | 'not_checked_truncated'; investigation_id: string | null; investigated_at: string | null; analysis_version_changed?: boolean };
   limitation: string;
 }
 

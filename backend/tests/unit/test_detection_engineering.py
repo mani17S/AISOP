@@ -407,3 +407,35 @@ def test_office_template_lists_match_the_mapping_rule():
     from app.modules.detection_engineering.sigma.generator import OFFICE_CHILDREN_SHOWN, OFFICE_PARENTS_SHOWN
     assert {p.strip("\\").lower() for p in OFFICE_PARENTS_SHOWN} == set(OFFICE_PARENTS)
     assert {c.strip("\\").lower() for c in OFFICE_CHILDREN_SHOWN} == set(OFFICE_CHILDREN)
+
+
+@pytest.mark.parametrize("parent", ["C:/Program Files/Microsoft Office/root/Office16/WINWORD.EXE", "WINWORD.EXE"])
+def test_office_parent_written_without_a_windows_path_abstains_instead_of_drafting(parent):
+    """The mapping reads the parent's base name; the portable rule needs a full path. A record the rule cannot match must abstain."""
+    out = _run([_sysmon(1, Image="C:\\Windows\\System32\\cmd.exe", CommandLine="cmd /c x", ParentImage=parent)])
+    assert not [c for c in out["candidates"] if c["technique_id"] == "T1204.002"]
+    assert any(a["technique_id"] == "T1204.002" and a["reason_code"] == "OBSERVED_FORM_NOT_COVERED" for a in out["abstentions"])
+
+
+def test_office_template_uses_a_record_the_rule_matches_when_another_does_not():
+    word = "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    out = _run([_sysmon(1, Image="C:\\Windows\\System32\\cmd.exe", CommandLine="cmd /c a", ParentImage="WINWORD.EXE"),
+                _sysmon(2, Image="C:\\Windows\\System32\\cmd.exe", CommandLine="cmd /c b", ParentImage=word)])
+    c = next(c for c in out["candidates"] if c["technique_id"] == "T1204.002")
+    assert c["state"] == "VALIDATED" and all(t["passed"] for t in c["tests"])
+
+
+def test_certutil_decode_rule_does_not_match_a_file_name_containing_decode():
+    out = _run([_sysmon(1, Image=SYS32 + "certutil.exe", CommandLine="certutil -decode C:\\Users\\carol\\a.txt C:\\Users\\carol\\a.exe",
+                        ParentImage="C:\\Windows\\System32\\cmd.exe")])
+    c = next(c for c in out["candidates"] if c["technique_id"] == "T1140")
+    assert not rule_matches(c["rule"], {"Image": SYS32 + "certutil.exe", "CommandLine": "certutil -hashfile C:\\tools\\base64-decoder.exe SHA256"})
+    assert rule_matches(c["rule"], {"Image": SYS32 + "certutil.exe", "CommandLine": "certutil -decodehex a.hex a.dll"})
+
+
+def test_a_log_cleared_finding_seen_only_as_security_event_1102_names_the_log_source():
+    rec = {"SourceName": "Microsoft-Windows-Security-Auditing", "Channel": "Security", "Hostname": "ws1", "EventID": "1102",
+           "TimeCreated": "2026-01-02T03:04:05.000Z", "SubjectUserName": "admin"}
+    out = _run([rec])
+    assert not [c for c in out["candidates"] if c["technique_id"] == "T1070.001"]
+    assert any(a["technique_id"] == "T1070.001" and a["reason_code"] == "LOGSOURCE_NOT_CATALOGUED" for a in out["abstentions"])

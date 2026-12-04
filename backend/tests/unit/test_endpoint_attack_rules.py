@@ -1,5 +1,5 @@
 """
-Endpoint ATT&CK rules (backend/app/modules/correlation/mitre_endpoint.py, table endpoint-attack-v2).
+Endpoint ATT&CK rules (backend/app/modules/correlation/mitre_endpoint.py, table endpoint-attack-v3).
 
 Every rule has at least one positive case (the technique's canonical form) and one benign look-alike that must NOT fire, because a rule that fires on everything
 proves nothing. The cases use public technique definitions and invented hosts and paths, not captured data. Typed-field rules are driven through the real
@@ -159,7 +159,7 @@ def test_source_fields_are_bounded_whitelisted_and_never_an_entity():
 def test_table_integrity():
     ids = [r.rule_id for r in ENDPOINT_RULES]
     assert len(ids) == len(set(ids))
-    assert ENDPOINT_MAPPING_VERSION == "endpoint-attack-v2"
+    assert ENDPOINT_MAPPING_VERSION == "endpoint-attack-v3"
     assert all(r.limitation and r.tactics and r.technique_name for r in ENDPOINT_RULES)
     assert all(r.rule_id.startswith("EP-") for r in ENDPOINT_RULES)
 
@@ -196,3 +196,10 @@ def test_office_rule_ignores_look_alikes_and_browsers(parent, image):
 def test_office_rule_needs_sysmon_lineage_not_4688():
     rec = _security("4688", 1, NewProcessName=SYS + "cmd.exe", ParentProcessName=WORD, CommandLine="cmd /c x", SubjectUserName="u", NewProcessId="0x10")
     assert "T1204.002" not in _techniques([rec])
+
+
+def test_wevtutil_clear_fires_on_the_subcommand_not_on_a_file_name_or_an_export():
+    assert "T1070.001" in _techniques([_proc(1, SYS + "wevtutil.exe", "wevtutil.exe cl Security")])
+    assert "T1070.001" in _techniques([_proc(2, SYS + "wevtutil.exe", "\"C:\\Windows\\System32\\wevtutil.exe\" clear-log \"Windows PowerShell\"")])
+    assert "T1070.001" in _techniques([_proc(3, SYS + "wevtutil.exe", "wevtutil /r:HOST2 cl System")])
+    assert "T1070.001" not in _techniques([_proc(4, SYS + "wevtutil.exe", "wevtutil epl Security C:\\bak\\cl.evtx")])

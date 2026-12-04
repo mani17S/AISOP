@@ -88,7 +88,8 @@ export const EvidenceIntegrity: React.FC<{ caseId: string; initialResult?: Integ
           {result.missing.length > 0 && (
             <p className="case-verdict-meta"><strong>Raw record or digest missing:</strong> <RecordList ids={result.missing} /></p>
           )}
-          {result.anchor && <p className="case-verdict-meta"><strong>Audit-log fingerprint:</strong> {ANCHOR_TEXT[result.anchor.status]}</p>}
+          {result.anchor && <p className="case-verdict-meta"><strong>Audit-log fingerprint:</strong> {ANCHOR_TEXT[result.anchor.status]}
+            {result.anchor.analysis_version_changed ? ' The analysis rules have been updated since that investigation, so it is out of date; the evidence itself is unchanged. Re-run the investigation to refresh it.' : ''}</p>}
           <p className="case-verdict-meta">{result.limitation}</p>
         </div>
       )}

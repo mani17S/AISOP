@@ -65,8 +65,12 @@ async def _anchor(session: AsyncSession, case_id: uuid.UUID, pairs: list[tuple[s
     if truncated:
         return {"status": "not_checked_truncated", "investigation_id": str(latest.id), "investigated_at": latest.created_at.isoformat()}
     stored = latest.details or {}
-    recomputed = service.fingerprint_from_pairs(pairs, bool(stored.get("use_llm")))
-    return {"status": "matches" if recomputed == stored.get("evidence_fingerprint") else "differs",
+    current = service.fingerprint_from_pairs(pairs, bool(stored.get("use_llm")))
+    # The fingerprint also carries the analysis versions; rebuild it under the versions that investigation used, so a
+    # rule-table update is not reported as changed evidence.
+    as_stored = current if current == stored.get("evidence_fingerprint") else service.fingerprint_as_stored(pairs, stored)
+    return {"status": "matches" if as_stored == stored.get("evidence_fingerprint") else "differs",
+            "analysis_version_changed": current != stored.get("evidence_fingerprint") and as_stored == stored.get("evidence_fingerprint"),
             "investigation_id": str(latest.id), "investigated_at": latest.created_at.isoformat() if latest.created_at else None}
 
 

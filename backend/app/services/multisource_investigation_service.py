@@ -240,15 +240,36 @@ class MultiSourceInvestigationService:
     @staticmethod
     def fingerprint_from_pairs(pairs: Iterable[tuple[str, str]], use_llm: bool) -> str:
         """The one fingerprint computation; ``pairs`` are (str(event id), raw SHA-256 or "") exactly as ``fingerprint`` builds them."""
-        items = sorted(pairs)
-        blob = json.dumps(
-            {"evidence": items, "use_llm": use_llm, "workflow": WORKFLOW_VERSION, "mapping": MAPPING_VERSION,
-             # ADR-019: a change to either rule table must make a stored investigation stale, like a change to the original table.
-             "endpoint_mapping": ENDPOINT_MAPPING_VERSION, "domain_mapping": DOMAIN_MAPPING_VERSION,
-             "rules": SUFFICIENCY_RULE_VERSION},
-            sort_keys=True,
-        )
+        # ADR-019: a change to either rule table must make a stored investigation stale, like a change to the original table.
+        return MultiSourceInvestigationService._fingerprint_for_versions(
+            pairs, use_llm, {"workflow": WORKFLOW_VERSION, "mapping": MAPPING_VERSION, "endpoint_mapping": ENDPOINT_MAPPING_VERSION,
+                             "domain_mapping": DOMAIN_MAPPING_VERSION, "rules": SUFFICIENCY_RULE_VERSION})
+
+    @staticmethod
+    def _fingerprint_for_versions(pairs: Iterable[tuple[str, str]], use_llm: bool, versions: dict[str, Any]) -> str:
+        blob = json.dumps({"evidence": sorted(pairs), "use_llm": use_llm, **versions}, sort_keys=True)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def fingerprint_as_stored(pairs: Iterable[tuple[str, str]], stored: dict[str, Any]) -> str | None:
+        """
+        The fingerprint these pairs would have had under the analysis versions a stored investigation records, so an
+        evidence check can tell "the evidence changed" from "only the analysis version changed". Investigations stored
+        before the endpoint and domain table versions joined the fingerprint (ADR-019) are rebuilt in that older form.
+        None when the stored run does not record its versions.
+        """
+        base = {"workflow": stored.get("workflow_version"), "mapping": stored.get("mapping_version"), "rules": stored.get("rule_version")}
+        if not all(base.values()):
+            return None
+        items = list(pairs)
+        use_llm = bool(stored.get("use_llm"))
+        fp = stored.get("evidence_fingerprint")
+        if stored.get("endpoint_attack_rules") and stored.get("domain_attack_rules"):
+            current_form = MultiSourceInvestigationService._fingerprint_for_versions(
+                items, use_llm, {**base, "endpoint_mapping": stored["endpoint_attack_rules"], "domain_mapping": stored["domain_attack_rules"]})
+            if current_form == fp:
+                return current_form
+        return MultiSourceInvestigationService._fingerprint_for_versions(items, use_llm, base)
 
     async def _latest(self, session: AsyncSession, case_id: uuid.UUID) -> Optional[CaseAuditEventModel]:
         stmt = (

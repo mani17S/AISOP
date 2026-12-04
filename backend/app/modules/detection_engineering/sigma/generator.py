@@ -212,9 +212,16 @@ def _office_spawn_candidate(case_id: str, mapping: Any, evidence: list[Any], inc
                             events: tuple[Any, ...] = ()) -> tuple[Optional[dict[str, Any]], Any]:
     """Process lineage (ADR-019): an Office program started a script interpreter. Parent and child image only."""
     keys = set(mapping.evidence_keys)
-    ev = next((e for e in events if e.event_key in keys and e.process_name and _source_field(e, "ParentImage")), None)
-    if ev is None:
+    hits = [e for e in events if e.event_key in keys and e.process_name and _source_field(e, "ParentImage")]
+    if not hits:
         return None, "NO_TEMPLATE"
+    # The mapping reads the parent's name after any path separator; the portable rule needs a full path ending in it.
+    # Use only a record the rule itself matches, otherwise abstain rather than show a draft that fails its own test.
+    parents = tuple(p.lower() for p in OFFICE_PARENTS_SHOWN)
+    ev = next((e for e in hits if _source_field(e, "ParentImage").lower().endswith(parents)
+               and ("\\" + str(e.process_name).lower()) in tuple(c.lower() for c in OFFICE_CHILDREN_SHOWN)), None)
+    if ev is None:
+        return None, "OBSERVED_FORM_NOT_COVERED"
     parent = _source_field(ev, "ParentImage")
     child = str(ev.process_name)
     rule = _rule(
@@ -462,7 +469,7 @@ _CMD_SPECS: dict[str, dict[str, Any]] = {
         "title": "Certutil Decoding a File",
         "description": "Candidate from case evidence: certutil.exe decoded a Base64 or hex file, a way to unpack a payload "
                        "that arrived disguised as text. Not covered: a renamed copy of certutil.",
-        "selections": {"selection_switch": {"CommandLine|contains": ["-decode", "/decode"]}},
+        "selections": {"selection_switch": {"CommandLine|contains": ["-decode ", "/decode ", "-decodehex ", "/decodehex "]}},
         "falsepositives": ["Administrators converting certificate files with certutil"],
         "behaviour": "payload_decoding",
         "positive": ("certutil.exe", "certutil -decodehex C:\\Users\\Public\\p.hex C:\\Users\\Public\\p.dll"),
@@ -493,6 +500,9 @@ def _command_line_candidate(case_id: str, mapping: Any, evidence: list[Any], inc
     keys = set(mapping.evidence_keys)
     hits = [e for e in events if e.event_key in keys and str(e.process_name or "").lower() in spec["exes"] and e.command_line]
     if not hits:
+        # A finding carried only by a Windows Security event (for example 1102, log cleared) is a different log source.
+        if any(e.event_key in keys and e.source_type == "windows_security" and e.source_event_id != "4688" for e in events):
+            return None, "LOGSOURCE_NOT_CATALOGUED"
         return None, "NO_TEMPLATE"
     names = list(spec["selections"])
     rule = _rule(

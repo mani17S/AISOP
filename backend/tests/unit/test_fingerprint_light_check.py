@@ -321,3 +321,26 @@ async def test_light_query_selects_two_columns_and_creates_no_orm_entities(db_se
         sql = str(statements[0].compile()).upper()
         assert "LEFT OUTER JOIN RAW_EVIDENCE" in sql and "CASE_EVIDENCE" in sql and "RAW_PAYLOAD" not in sql and "NORMALIZED_PAYLOAD" not in sql
         assert not any(isinstance(o, (NormalizedEventModel, RawEvidence)) for o in db_session._sync.identity_map.values())
+
+
+def test_the_evidence_check_can_tell_a_rule_table_update_from_changed_evidence():
+    """Review finding: the integrity anchor must not call a rule-table update changed evidence."""
+    svc = MultiSourceInvestigationService
+    pairs = [(str(uuid.uuid4()), "1" * 64), (str(uuid.uuid4()), "2" * 64)]
+    base = {"workflow": svc.fingerprint_from_pairs.__globals__["WORKFLOW_VERSION"], "mapping": svc_mod.MAPPING_VERSION,
+            "rules": svc_mod.SUFFICIENCY_RULE_VERSION}
+    # An investigation stored before the endpoint and domain versions joined the fingerprint (ADR-019).
+    old_fp = svc._fingerprint_for_versions(pairs, False, base)
+    old_stored = {"workflow_version": base["workflow"], "mapping_version": base["mapping"], "rule_version": base["rules"],
+                  "use_llm": False, "evidence_fingerprint": old_fp}
+    assert svc.fingerprint_from_pairs(pairs, False) != old_fp            # the current fingerprint differs, as intended
+    assert svc.fingerprint_as_stored(pairs, old_stored) == old_fp        # but the same evidence still matches the stored form
+    assert svc.fingerprint_as_stored(pairs[:-1], old_stored) != old_fp   # changed evidence still differs
+    # An investigation stored under earlier rule-table versions of the current form.
+    older = {"workflow": base["workflow"], "mapping": base["mapping"], "rules": base["rules"],
+             "endpoint_mapping": "endpoint-attack-v1", "domain_mapping": "domain-attack-v1"}
+    stored = {**old_stored, "endpoint_attack_rules": "endpoint-attack-v1", "domain_attack_rules": "domain-attack-v1",
+              "evidence_fingerprint": svc._fingerprint_for_versions(pairs, False, older)}
+    assert svc.fingerprint_as_stored(pairs, stored) == stored["evidence_fingerprint"]
+    assert svc.fingerprint_as_stored(pairs[:-1], stored) != stored["evidence_fingerprint"]
+    assert svc.fingerprint_as_stored(pairs, {"evidence_fingerprint": old_fp}) is None   # versions not recorded: cannot say

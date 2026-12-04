@@ -56,7 +56,7 @@ Emitted outside the documented technique (reported honestly, not all false posit
 | `backend/app/modules/correlation/mitre.py` | `a411d63404b5d0dace5a60f7e69507a03d8cf090f6fc76905f91f755f6f4c9bb` |
 | `backend/app/modules/correlation/normalize.py` | `91914e4bc997fc3c8481e3c292bade5f50217bf531df8ec3896b51b01647e65f` |
 
-**Note added 2026-12-02:** the hash above is the frozen `endpoint-attack-v1` file. The table is now `endpoint-attack-v2` (one added rule, EP-T1204.002, ADR-019), so the current file has a different hash. The held-out result below describes v1 only and says nothing about the added rule.
+**Note added 2026-12-02:** the hash above is the frozen `endpoint-attack-v1` file. The table is now `endpoint-attack-v3` (v2 added EP-T1204.002, ADR-019; v3 narrowed the wevtutil clear rule), so the current file has a different hash. The held-out result below describes v1 only and says nothing about the added rule or the narrowing.
 
 Held-out run command: `.venv\Scripts\python.exe backend\evaluation_tools\score_attack_datasets.py --side heldout --out <file>`. If the three hashes above do not match the files used for the held-out run, the run does not count.
 

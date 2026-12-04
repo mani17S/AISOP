@@ -1,10 +1,10 @@
 r"""
-Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v2``), same contract as ``mitre`` (attack-map-v1, ADR-009).
+Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v3``), same contract as ``mitre`` (attack-map-v1, ADR-009).
 
 Why a third table: the original six rules recovered 0 of 50 techniques documented by the authors of public attack captures (OTRF Security-Datasets,
 2026-11-24 baseline, docs/10_Research/Detection_Engineering_Evaluation.md). This table is written from the public definitions of each technique (what the
 technique IS and the canonical way it appears in process and registry telemetry), NOT from tool names. It was developed on one half of the public datasets and
-scored once on the other half after being frozen as ``endpoint-attack-v1``. ``v2`` adds one rule (EP-T1204.002, ADR-019) that the held-out
+scored once on the other half after being frozen as ``endpoint-attack-v1``. ``v2`` adds one rule (EP-T1204.002, ADR-019); ``v3`` narrows the wevtutil clear rule to the subcommand position (an export of a file named cl.evtx no longer fires). Neither is covered by the held-out
 score does not cover; the published score stays tied to the v1 file hash.
 
 Rule kinds, stated so a reader knows how much each one proves:
@@ -25,7 +25,7 @@ from typing import Callable, Optional
 from app.modules.correlation.mitre import Rule, map_techniques
 from app.modules.correlation.models import CorrelationEvent, MitreMapping
 
-ENDPOINT_MAPPING_VERSION = "endpoint-attack-v2"
+ENDPOINT_MAPPING_VERSION = "endpoint-attack-v3"
 
 _Match = Callable[[list[CorrelationEvent]], list[CorrelationEvent]]
 _I = re.IGNORECASE
@@ -249,8 +249,8 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
                _cmd(frozenset({"sc.exe", "net.exe", "net1.exe"}), r"\b(?:stop|config)\b.*\beventlog\b"),
                _cmd(_REG, r"processcreationincludecmdline_enabled.*?/d\s+0"))),
     _R("EP-T1070.001-LOG-CLEARED", "T1070.001", "Indicator Removal: Clear Windows Event Logs", ("defense-evasion",),
-       "Windows Security event 1102 (audit log cleared) or wevtutil clearing a log; administrators clear logs too.",
-       _either(_security_event("1102"), _cmd(frozenset({"wevtutil.exe"}), r"\b(?:cl|clear-log)\b"))),
+       "Windows Security event 1102 (audit log cleared) or wevtutil with the cl or clear-log subcommand; administrators clear logs too.",
+       _either(_security_event("1102"), _cmd(frozenset({"wevtutil.exe"}), r"wevtutil(?:\.exe)?\"?\s+(?:/\S+\s+)*(?:cl|clear-log)\b"))),
     _R("EP-T1490-INHIBIT-RECOVERY", "T1490", "Inhibit System Recovery", ("impact",),
        "Deleting shadow copies or backup catalogues, or disabling recovery in the boot configuration; legitimate storage maintenance deletes shadow copies.",
        _either(_cmd(frozenset({"vssadmin.exe"}), r"delete\s+shadows"), _cmd(frozenset({"wbadmin.exe"}), r"delete\s+(?:catalog|backup|systemstatebackup)"),
