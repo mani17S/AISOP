@@ -212,3 +212,26 @@ Both pages were read in full by a fetch agent. They are vendor documentation, so
 - Precedent now exists for each ingredient: abstention on insufficient context (source 9), discounting dependent or copied sources (sources 10 and 14), claim verification (source 5), and a vendor marketing the principle that missing evidence must not close an alert (source 13).
 - In the pages actually read, none of the commercial AI assistants (sources 7, 8, 15) describes a sufficiency gate or per-claim verification.
 - The remaining supportable statement is the narrow one: an applied, deterministic, fail-closed combination of these ingredients for SOC investigations, with its effect still to be measured. Nothing stronger should be said until sources 9, 10 and 14 are read in full and the labelled experiment has been run.
+
+## Third pass (2026-12-04): automatic detection-rule generation (for the Detection Engineering claim)
+
+Why: the earlier passes covered investigation and abstention, not rule generation. Four web searches (standard mode) found the literature below; a fetch agent then read five of the papers. Reading depth is stated per paper. Two of the five pages came back truncated, so some answers rest on a model-extracted summary of the page, and SIGMERGE was read from its landing page and abstract only. None of the figures below were reproduced.
+
+| Source | Input | Who writes the rule | Validation | Declines or gives a reason? | Human approval tied to the evidence? |
+|---|---|---|---|---|---|
+| AUTOSIGMA (arXiv 2608.19011, under review) | CTI and incident reports plus ATT&CK and NVD | An LLM fills a retrieved SigmaHQ template | An LLM judge loop and sigma-cli syntax checks; no replay or benign baseline described | No; the only stop is 5 refinement rounds | No; fully automated |
+| SIGMERGE, "From Texts to Rules" (USENIX Security 2026, abstract only) | Threat-report text | Partly an LLM (a fine-tuned extractor); the rule step is a retrieval algorithm | "Closed-loop self-validation" named; four rules accepted upstream into the Sigma repository | Not stated | Not stated |
+| RulePilot (arXiv 2511.12224, ICSE 2026) | An analyst's natural-language description | An LLM agent, output is Splunk SPL or KQL | Replay on 229,968 logs from 61 Atomic Red Team tests; expert comparison; no benign-only baseline | No | "Half-automated"; the paper says results need human oversight, not a formal gate |
+| CTI-REALM (arXiv 2603.13517, a benchmark) | CTI reports plus Azure telemetry | 16 LLM agents under test | An LLM judge plus F1 against ground-truth patterns | No | None |
+| "From Attack Simulation to SIEM Rule" (arXiv 2606.05252, single author) | Breach-and-attack-simulation probe findings | **Deterministic templates, no model** | Parsing and conversion; replay on held-out and benign data; false positives 2 of 26 (7.7%) on its small benign set | Only a null return when no template exists | No formal gate; an optional operator policy |
+
+Also seen only as search results, not opened: LLMCloudHunter (arXiv 2407.05194, cloud CTI to rules), ThreatPilot (arXiv 2412.10872), Sigma-Hunter (arXiv 2610.09007), ARMS (arXiv 2610.24162), and vendor and trade pages on AI SOC agents (a Sumo Logic "Inconclusive" verdict, D3 Security on "no accessible evidence" lowering confidence, an eSecurityPlanet article asking that every verdict carry sources). These are not counted as citations.
+
+What this changes:
+- **Generating Sigma rules automatically is established.** It must not be presented as new. Most published systems take threat-report text, use an LLM to write the rule, and validate by syntax, an LLM judge or replay on attack logs.
+- **Deterministic template synthesis has precedent** (arXiv 2606.05252), so "no model needed to write the rule" is also not new on its own.
+- **In the five papers read, none generates a rule from one incident's own verified evidence, none gives a reasoned "no rule" tied to the evidence (the nearest is a null return for a missing template), and none binds a human approval to the evidence fingerprint the reviewer saw.** That is the supportable difference for AISOP: the input is a single case's preserved evidence, victim-specific values are kept out of the rule, the rule must pass its own tests before a person sees it, it can abstain with a stated reason, and the case lead approves one exact rule text for exactly that evidence. This is a statement about nine to ten sources read at different depths, not about the field.
+- **The benign-data gap applies to AISOP too.** The one paper with a benign replay reports its false positives on a very small set; AISOP has the replay in `evaluation_tools/score_detection_rules.py` but no benign enterprise corpus.
+- **Vendors already market "inconclusive" and "missing evidence lowers confidence"** (see sources 7, 13 and the trade pages above), consistent with the earlier warning that abstention alone is not new.
+
+Updated position: a defensible, narrow claim for the Detection Engineering part is "evidence-bound, abstaining, human-approved rule candidates from a single case", with no claim of better detection than any of the systems above.

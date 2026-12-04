@@ -47,3 +47,18 @@ Data: the public Loghub OpenSSH sample (2,000 raw sshd syslog lines from a lab s
 
 ## Reproduce
 Download the two zips from the repository paths above, extract, run `analyze()` from `app.modules.correlation.workflow` over the JSON lines. Tests: `backend/tests/unit/test_real_format_flat_forwarder_ingestion.py`.
+
+## Wider run: 80 public attack captures (2026-12-04)
+Data: the 80 readable OTRF Security-Datasets captures already used for the ATT&CK scoring (46 development, 34 held-out; 16 more were unreadable on this host). Third-party lab captures of simulated attacks, not customer data. No new download: the files were already on D:. Reproduce the counts with `evaluation_tools/score_attack_datasets.py` (accepted and rejected per capture) and the reason breakdown below with a short script over `normalize_records`.
+
+| | |
+|---|---|
+| Records read | 538,326 |
+| Accepted | 495,763 (92.1%) |
+| Rejected | 42,563 (7.9%), each kept with its raw digest, none dropped silently |
+| Rejection reason | `NO_ADAPTER` 42,561; `TIMESTAMP_MISSING_OR_INVALID` 2 |
+
+Where the rejections come from (channel of the rejected record): Windows PowerShell 21,237 and Microsoft-Windows-PowerShell/Operational 19,748 (together 96% of the rejections), then small counts of Exchange monitoring, System, Kernel-IO, WMI-Activity, Application, Windows Firewall and Task Scheduler channels.
+
+What it shows: every Sysmon and Windows Security record in 80 third-party captures was accepted, and the rejected 7.9% is almost entirely one missing adapter, for the PowerShell event-log channels (script-block and pipeline records). That is a precise, fixable gap, not scattered failure. Counting the PowerShell channels, the accepted share would be about 99.7%.
+What it does not show: that the accepted records were read correctly in every field (only the earlier two-file test examined field-level results), anything about other vendors' formats, or anything about real incidents. A PowerShell script-block record carries attacker-controlled script text, so an adapter for it must treat that text as untrusted, as every other adapter does; it has not been built.
