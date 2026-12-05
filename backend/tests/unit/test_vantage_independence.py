@@ -70,6 +70,25 @@ def test_an_unknown_vantage_never_triggers_the_cap():
         assert ReasonCode.SAME_VANTAGE_ONLY not in codes
 
 
+def _sources(case, root_type, other_type):
+    c = copy.deepcopy(case)
+    root = c["question"].get("root_event_key")
+    for ev in c["events"]:
+        ev["source_identifier"] = "ws1.lab.local"  # one host, as one upload or one forwarder would give
+        ev.setdefault("attributes", {})["source_type"] = root_type if ev["key"] == root else other_type
+    return c
+
+
+@pytest.mark.parametrize("case", _SUFFICIENT, ids=lambda c: c["case_id"])
+def test_adr021_powershell_and_sysmon_on_one_host_are_one_witness(case):
+    # ADR-021 option A, through the gate itself (no explicit vantage attribute): PowerShell records cannot lift a Sysmon key event.
+    verdict, codes = _verdict(_sources(case, "sysmon", "powershell"))
+    assert verdict == "limited" and ReasonCode.SAME_VANTAGE_ONLY in codes
+    # Control: a genuinely different source type on the same host is still a different vantage (ADR-017 unchanged).
+    verdict, codes = _verdict(_sources(case, "sysmon", "windows_security"))
+    assert verdict == "sufficient" and ReasonCode.SAME_VANTAGE_ONLY not in codes
+
+
 def test_no_annotation_means_no_change_to_any_development_verdict():
     assert sorted(_verdict(c)[0] for c in _CASES).count("sufficient") == 11
     assert not any(ReasonCode.SAME_VANTAGE_ONLY in _verdict(c)[1] for c in _CASES)

@@ -86,6 +86,7 @@ def test_powershell_shares_sysmon_vantage_on_the_same_host_and_adds_no_witness()
     ps = [e for e in items if e.attributes.get("source_type") == "powershell"]
     sy = [e for e in items if e.attributes.get("source_type") == "sysmon"]
     assert ps and sy
-    sysmon_vantage = f"sysmon@{sy[0].source_identifier}".lower()  # how the gate derives Sysmon's vantage (ADR-017)
-    assert {e.attributes["vantage"].lower() for e in ps} == {sysmon_vantage}
-    assert all("vantage" not in e.attributes for e in sy)  # other sources are unchanged
+    # The gate derives the vantage as source_type@source_identifier, with powershell read as sysmon (ADR-021 option A); the
+    # end-to-end verdict effect is tested in test_vantage_independence.py. Here: both sit at the same source identifier.
+    assert {e.source_identifier.lower() for e in ps} == {sy[0].source_identifier.lower()}
+    assert all("vantage" not in e.attributes for e in ps + sy)

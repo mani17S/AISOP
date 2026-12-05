@@ -573,7 +573,12 @@ def assess_evidence_sufficiency(
         # The incident path names the declared source ``source_type``; the case path stores the same fact as ``source_system``.
         source_type = attrs.get("source_type") or attrs.get("source_system")
         if isinstance(source_type, str) and source_type.strip():
-            return f"{source_type.strip().lower()}@{str(rep[c].source_identifier).strip().lower()}"
+            st = source_type.strip().lower()
+            # ADR-021 option A: a PowerShell event-log channel arrives through the same host event log as Sysmon, so it shares
+            # Sysmon's vantage at that source and cannot add an independent witness by itself (case and incident paths alike).
+            if st == "powershell":
+                st = "sysmon"
+            return f"{st}@{str(rep[c].source_identifier).strip().lower()}"
         return None
 
     if corroborating:

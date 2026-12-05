@@ -210,9 +210,6 @@ def build_incident_context(
                     "source_type": e.source_type, "source_event_id": e.source_event_id, "user": e.user, "src_ip": e.src_ip, "dst_ip": e.dst_ip,
                     "domain": e.domain, "process": e.process_name, "upstream_id": e.upstream_id, "native_event_id": e.native_event_id, "time_assumed_utc": e.time_assumed_utc,
                     "command_line": (e.command_line[:200] if e.command_line else None),
-                    # ADR-021 option A: a PowerShell channel arrives through the same host event log as Sysmon, so it shares
-                    # Sysmon's vantage on that host and cannot add an independent witness by itself (ADR-017).
-                    "vantage": (f"sysmon@{e.host or 'sensor:sysmon'}" if e.source_type == "powershell" else None),
                 }.items() if v
             },
         )
