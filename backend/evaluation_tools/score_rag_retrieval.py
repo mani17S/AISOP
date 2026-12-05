@@ -92,7 +92,7 @@ def _mean(xs: list[float]) -> float | None:
 
 
 # ---------------------------------------------------------------- run
-async def _run(out: Path) -> dict:
+async def _run(out: Path, dataset: Path = DATASET) -> dict:
     from app.core.config import get_settings
     from app.modules.ai.embeddings.embedder import OllamaEmbedder
     from app.modules.ai.knowledge.chunker import DocumentChunker
@@ -101,7 +101,7 @@ async def _run(out: Path) -> dict:
     from app.modules.ai.knowledge.retriever import _cosine_similarity
 
     settings = get_settings()
-    data = json.loads(DATASET.read_text(encoding="utf-8"))
+    data = json.loads(dataset.read_text(encoding="utf-8"))
     loader = KnowledgeSourceLoader(settings)
     chunker = DocumentChunker(settings)
 
@@ -183,7 +183,7 @@ async def _run(out: Path) -> dict:
         }
 
     summary = {
-        "dataset": str(DATASET.relative_to(ROOT)).replace("\\", "/"), "embedding_model": settings.EMBEDDING_MODEL,
+        "dataset": (str(dataset.relative_to(ROOT)) if dataset.is_relative_to(ROOT) else dataset.name).replace("\\", "/"), "embedding_model": settings.EMBEDDING_MODEL,
         "documents": len(by_doc), "chunks": len(chunks), "top_k": TOP_K, "wide_k": WIDE_K,
         "answerable_questions": len(data["answerable"]), "unanswerable_questions": len(data["unanswerable"]),
         "section_labelled_questions": sum(1 for q in data["answerable"] if q.get("section")), "production_min_similarity": 0.0,
@@ -197,8 +197,9 @@ async def _run(out: Path) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--dataset", type=Path, default=DATASET, help="question set (default: datasets/rag_eval/queries_v1.json)")
     args = ap.parse_args()
-    print(json.dumps(asyncio.run(_run(args.out)), indent=1))
+    print(json.dumps(asyncio.run(_run(args.out, args.dataset)), indent=1))
 
 
 if __name__ == "__main__":

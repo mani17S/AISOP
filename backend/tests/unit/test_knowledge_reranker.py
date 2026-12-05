@@ -55,6 +55,26 @@ def test_inputs_are_checked_and_untrusted_text_is_bounded():
     assert len(" ".join(tokenize(huge))) <= MAX_TOKENISE_CHARS  # only counted, never interpreted, and bounded
 
 
+def test_context_budget_pruning_keeps_the_retrieval_rank_not_the_cosine_order():
+    from datetime import datetime, timezone
+
+    from app.modules.ai.context_builder import build_investigation_context
+    from app.schemas.investigation import ContextEventItem, ContextKnowledgeChunkItem
+
+    root_id = uuid.uuid4()
+    root = ContextEventItem(event_uuid=root_id, raw_evidence_sha256="a" * 64, event_id="1", event_type="process_creation",
+                            timestamp_utc=datetime(2026, 10, 23, 10, tzinfo=timezone.utc), action="started", outcome="success",
+                            severity="medium", source_identifier="EP-1", summary="root", attributes={})
+    # Rank order from the re-ranker: the first chunk has the LOWEST cosine score.
+    ranked = [ContextKnowledgeChunkItem(chunk_id=uuid.uuid4(), source_document=f"kb/{n}.md", section_title=n, chunk_index=0,
+                                        similarity_score=s, content=f"{n} " + "x" * 3500)
+              for n, s in (("first", 0.60), ("second", 0.90), ("third", 0.80))]
+    ctx = build_investigation_context(events=[root], root_event_id=root_id, knowledge_chunks=ranked)
+    kept = [k.section_title for k in ctx.knowledge_chunks]
+    assert kept and len(kept) < 3  # the budget forced chunk pruning (context_truncated only reports omitted events)
+    assert kept == ["first", "second"][: len(kept)]  # the lowest-ranked go first; the re-ranked leader survives
+
+
 @pytest.mark.anyio
 async def test_the_retriever_takes_wide_candidates_reranks_and_keeps_top_k_with_cosine_scores(db_session):
     def vec(c: float) -> list[float]:

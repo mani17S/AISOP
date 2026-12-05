@@ -487,16 +487,16 @@ def prune_to_evidence_budget(
         return current_events, current_entities, current_ti, current_kc, omitted_event_ids
 
     # 3. Prune Tier 7 (Knowledge Chunks) First
-    # Removal order: lowest similarity_score first, tie-break by str(chunk_id) ascending
-    prunable_kc = sorted(current_kc, key=lambda kc: (kc.similarity_score, str(kc.chunk_id)))
+    # Chunks arrive in the retriever's ranked order (cosine candidates re-ranked by BM25 + reciprocal rank fusion), which is
+    # not cosine order. Removal order: lowest-ranked (last) first; retained chunks keep their rank order. Re-sorting by
+    # similarity_score here would undo the re-ranking exactly when the context is tight.
+    prunable_kc = list(current_kc)
     while prunable_kc and current_chars > max_chars:
-        prunable_kc.pop(0)
+        prunable_kc.pop()
         current_kc = list(prunable_kc)
         _, current_chars = measure_evidence_payload(current_events, current_entities, current_ti, current_kc)
 
     if current_chars <= max_chars:
-        # Re-sort retained chunks by similarity descending, then chunk_id
-        current_kc.sort(key=lambda kc: (-kc.similarity_score, str(kc.chunk_id)))
         return current_events, current_entities, current_ti, current_kc, omitted_event_ids
 
     # 4. Prune Tier 5 (Secondary Optional Events) Second

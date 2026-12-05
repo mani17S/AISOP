@@ -3,8 +3,9 @@ Deterministic re-ranking for knowledge retrieval: "retrieve wide, re-rank sharp,
 
 Stage 1 (the retriever): the top ``wide_k`` chunks by embedding cosine similarity.
 Stage 2 (here): BM25 lexical scoring over those candidates, fused with the cosine order by Reciprocal Rank Fusion
-(score = 1/(k + cosine_rank) + 1/(k + bm25_rank)). Exact terms an analyst types (an event ID, a tool name, "lsass") count,
-which an embedding can blur, while the semantic order still carries half the weight.
+(score = 1/(k + cosine_rank) + 1/(k + bm25_rank)). Exact terms an analyst types (an event ID such as 4688, a tool name) count,
+which an embedding can blur, while the semantic order still carries half the weight. Dotted and joined terms are kept whole,
+so "lsass.exe" matches "lsass.exe" but not "lsass", and "t1059" does not match "t1059.001" (a known limit, not tuned away).
 Stage 3: keep the best ``top_k``.
 
 No model, no network, no new dependency: the same input always gives the same order. The chunk text is untrusted reference
@@ -73,8 +74,8 @@ def rerank_order(query: str, documents: Sequence[str], cosine: Sequence[float]) 
     idx = range(len(documents))
     by_cos = sorted(idx, key=lambda i: (-cosine[i], i))
     bm = bm25_scores(query, documents)
-    by_bm = sorted(idx, key=lambda i: (-bm[i], by_cos.index(i)))
     cos_rank = {i: r for r, i in enumerate(by_cos, start=1)}
+    by_bm = sorted(idx, key=lambda i: (-bm[i], cos_rank[i]))
     bm_rank = {i: r for r, i in enumerate(by_bm, start=1)}
     fused = {i: 1.0 / (RRF_K + cos_rank[i]) + 1.0 / (RRF_K + bm_rank[i]) for i in idx}
     return sorted(idx, key=lambda i: (-fused[i], cos_rank[i]))
