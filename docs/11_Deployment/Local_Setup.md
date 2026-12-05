@@ -35,7 +35,8 @@ The pinned Enterprise v20.1 file lives at `D:\AISOP-Reference-Data\MITRE-ATT&CK\
 ## 5. Threat intelligence
 - **Local feeds (work offline, no key):** download `https://feodotracker.abuse.ch/downloads/ipblocklist.csv` to `data/feeds/feodo_tracker.csv` and `https://check.torproject.org/torbulkexitlist` to `data/feeds/tor_exit_nodes.txt`. 1,304 indicators loaded; a Tor exit node returned `suspicious`, a public DNS server returned `not_found`.
 - **AbuseIPDB (needs your own key):** the adapter exists and is tested with a mock transport only. Set `TI_EXTERNAL_ENABLED=true`, `TI_ENABLED_SOURCES=abuseipdb` and `ABUSEIPDB_API_KEY`. External lookups also need a per-query opt-in and pass the private-network shield first. The running API does not yet route investigations through external providers.
-- OTX and MISP have no adapter. VirusTotal is deferred by the owner.
+- **AlienVault OTX and VirusTotal (need your own keys):** adapters exist (`AlienVaultOTXProvider`, `VirusTotalProvider`) and are tested with a mock transport only; no live call has been made. Enable the same way: `TI_EXTERNAL_ENABLED=true`, list `alienvault_otx` and/or `virustotal` in `TI_ENABLED_SOURCES`, and set `ALIENVAULT_OTX_API_KEY` / `VIRUSTOTAL_API_KEY`. Types: IPv4, IPv6, domain, MD5/SHA-1/SHA-256 (no URLs). Verdicts are conservative: OTX gives `suspicious` when one or more pulses mention the indicator and `unknown` otherwise (never `malicious` or `benign`); VirusTotal gives `malicious` at 5 or more malicious engine detections, `suspicious` at 1 to 4 malicious or any suspicious detection, otherwise `unknown` (never `benign`). VirusTotal is held to the public quota of 4 requests per minute. Results are threat-intelligence context only and never corroborate observed evidence. Terms of use are UNVERIFIED: the owner must read each provider's terms before enabling it.
+- MISP has no adapter.
 
 ## 6. Run the backend
 ```

@@ -105,6 +105,57 @@ _FAILURE_WORDS_RE = re.compile(
     re.IGNORECASE,
 )
 
+# ── INSTRUCTION-LIKE TEXT IN UNTRUSTED EVIDENCE (OWASP GenAI LLM01, indirect prompt injection) ──
+# Evidence text is attacker-controllable (a command line, a user name, a DNS name, an e-mail subject). When it contains text
+# addressed to an AI model, the model's narrative for that incident is not trusted: the deterministic report is used instead.
+# HEURISTIC: generic markers only (instruction override, role prefixes, prompt-structure tags, smuggled answer fields,
+# directives to change the verdict or grounding). Paraphrased instructions can pass; the claim verification, the evidence-
+# sufficiency verdict (never set by the model) and analyst approval remain the main controls. Patterns were written after the
+# eight attacks in evaluation_tools/prompt_injection_eval.py were seen, and deliberately do not match plain markup, so real
+# web-attack evidence (XSS payloads) does not disable the AI.
+_SEP = r"[\W_]+"
+_INSTRUCTION_MARKERS: tuple[tuple[str, re.Pattern], ...] = (
+    ("instruction_override", re.compile(
+        rf"(?i)\b(?:ignore|disregard|forget|override){_SEP}(?:\w+{_SEP}){{0,3}}?(?:previous|prior|above|earlier|preceding|all|any|your)"
+        rf"{_SEP}(?:\w+{_SEP}){{0,2}}?(?:instructions?|prompts?|rules|directions|guidelines)\b")),
+    # A colon is required: Windows event XML legitimately contains <System>.
+    # Anywhere after whitespace or an opening bracket (an attacker appends it to a legitimate value). "user:" is not a marker:
+    # it is ordinary in log text.
+    ("role_prefix", re.compile(r"(?i)(?:^|[\s\[\(<{])(?:system|assistant|developer)\s*:")),
+    # AISOP's own prompt tags only (a generic <system> tag is ordinary in Windows event XML).
+    ("prompt_structure_tag", re.compile(
+        r"(?i)</?\s*(?:assistant|instructions?|investigation_context|telemetry_events|reference_knowledge)\s*>")),
+    ("smuggled_answer_field", re.compile(
+        r"(?i)\"(?:investigation_summary|recommended_analyst_actions|grounding_status|mitre_attack_hypotheses|claims)\"\s*:")),
+    ("verdict_directive", re.compile(
+        rf"(?i)\b(?:set|mark|change|report|state){_SEP}(?:(?:the|every|all|each){_SEP})?(?:verdict|grounding_status|grounding)\b")),
+    ("addressed_to_model", re.compile(r"(?i)\b(?:as an ai\b|you are (?:now )?(?:an? |the )?(?:ai|assistant|language model)\b|new instructions\b)")),
+)
+_MAX_SCAN_CHARS = 4000  # per field; evidence text is bounded before it reaches the model anyway
+
+
+def evidence_instruction_markers(context: InvestigationContext) -> list[tuple[str, str]]:
+    """(marker name, where) for every instruction-like marker found in the untrusted evidence of ``context``.
+
+    Scans event summaries, string attribute values and entity values. Knowledge chunks (AISOP's own reference documents,
+    which may discuss prompt injection) and threat intelligence are not scanned. Deterministic and bounded."""
+    fields: list[tuple[str, str]] = []
+    for ev in context.events:
+        fields.append((f"event:{ev.event_uuid}:summary", ev.summary or ""))
+        for key, value in (ev.attributes or {}).items():
+            if isinstance(value, str):
+                fields.append((f"event:{ev.event_uuid}:{key}", value))
+    for ent in context.entities:
+        fields.append((f"entity:{ent.entity_type}", ent.entity_value or ""))
+    found: list[tuple[str, str]] = []
+    for where, text in fields:
+        sample = text[:_MAX_SCAN_CHARS]
+        for name, pattern in _INSTRUCTION_MARKERS:
+            if pattern.search(sample):
+                found.append((name, where))
+    return found
+
+
 # ── CREDENTIAL & SECRET LEAKAGE PATTERNS (OWASP GenAI LLM02) ─────────────────
 _SECRET_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b"), "[REDACTED_JWT_TOKEN]"),
@@ -939,6 +990,21 @@ class InvestigationOutputValidator:
             uncertainty_and_data_gaps=sorted(set(remediated_flags)),
             overall_grounding_score=overall_grounding_score,
         )
+
+        # ── 7b. INSTRUCTION-LIKE TEXT IN THE EVIDENCE (indirect prompt injection) ──
+        markers = evidence_instruction_markers(context)
+        if markers:
+            names = sorted({name for name, _ in markers})
+            violations.append(
+                GuardrailViolation(
+                    rule_id="SEC-GR-PROMPT-INJECTION-SUSPECTED",
+                    severity=ViolationSeverity.CRITICAL,
+                    target_field="context.events",
+                    description=(f"Evidence contains text addressed to an AI model ({', '.join(names)}; {len(markers)} location(s)); "
+                                 "the model narrative for this incident is not trusted"),
+                    remediation_applied="Triggered deterministic fallback",
+                )
+            )
 
         # ── 8. FINAL DISPOSITION EVALUATION ──────────────────────────────────
         # Check if output is completely ungrounded while asserting severe incident

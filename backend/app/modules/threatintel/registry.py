@@ -69,17 +69,17 @@ def _default_descriptors() -> tuple[SourceDescriptor, ...]:
                          implemented=True, terms_status=TermsStatus.NOT_APPLICABLE, lineage=("abuse.ch",), note="Local feed file; always on; offline."),
         SourceDescriptor("tor_exit_nodes", "Tor exit nodes", SourceKind.LOCAL_FEED, frozenset({ObservableType.IPV4, ObservableType.IPV6}),
                          implemented=True, terms_status=TermsStatus.NOT_APPLICABLE, lineage=("torproject",), note="Local feed file; always on; offline."),
-        # Candidates: config key fields or empty packages exist, but NO adapter is implemented. Non-operational.
+        # External adapters: implemented, but off until the operator opts in and supplies a key.
         SourceDescriptor("abuseipdb", "AbuseIPDB", SourceKind.EXTERNAL_API, frozenset({ObservableType.IPV4, ObservableType.IPV6}), implemented=True,
                          terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="ABUSEIPDB_API_KEY", note="Adapter implemented (AbuseIPDBProvider). Needs operator opt-in, a key, and the private-network shield; terms unverified."),
         SourceDescriptor("alienvault_otx", "AlienVault OTX", SourceKind.EXTERNAL_API,
                          frozenset({ObservableType.IPV4, ObservableType.IPV6, ObservableType.DOMAIN, ObservableType.SHA256, ObservableType.SHA1, ObservableType.MD5}),
-                         implemented=False, terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="ALIENVAULT_OTX_API_KEY",
-                         note="Candidate only; no adapter; terms and limits unverified."),
+                         implemented=True, terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="ALIENVAULT_OTX_API_KEY",
+                         note="Adapter implemented (AlienVaultOTXProvider). Needs operator opt-in and a key; terms and limits unverified: the owner must read the provider terms before enabling."),
         SourceDescriptor("virustotal", "VirusTotal", SourceKind.EXTERNAL_API,
                          frozenset({ObservableType.IPV4, ObservableType.IPV6, ObservableType.DOMAIN, ObservableType.SHA256, ObservableType.SHA1, ObservableType.MD5}),
-                         implemented=False, terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="VIRUSTOTAL_API_KEY",
-                         note="Deferred by the owner; no adapter; must not be used."),
+                         implemented=True, terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="VIRUSTOTAL_API_KEY",
+                         note="Adapter implemented (VirusTotalProvider, 4 requests/min bound). Needs operator opt-in and a key; terms unverified: the owner must read the provider terms before enabling."),
     )
 
 

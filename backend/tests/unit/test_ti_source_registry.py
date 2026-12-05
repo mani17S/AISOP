@@ -72,9 +72,13 @@ def test_enabled_but_not_implemented_candidates_are_unavailable_not_enabled():
     reg = SourceRegistry.from_settings(_settings(TI_EXTERNAL_ENABLED=True, TI_ENABLED_SOURCES="abuseipdb,virustotal", ABUSEIPDB_API_KEY="synthetic-key"))
     # AbuseIPDB has an adapter now and becomes ENABLED only with the global switch, the allowlist and a key.
     assert reg.state("abuseipdb") is SourceState.ENABLED
-    # VirusTotal has no adapter and is deferred by the owner: enabling it never makes it usable.
-    assert reg.state("virustotal") is SourceState.UNAVAILABLE
-    assert reg.external_lookup_permitted("virustotal", ObservableType.IPV4, True) == (False, "unavailable")
+    # VirusTotal has an adapter now, but listing it without its key leaves it not configured, never usable.
+    assert reg.state("virustotal") is SourceState.NOT_CONFIGURED
+    assert reg.external_lookup_permitted("virustotal", ObservableType.IPV4, True) == (False, "not_configured")
+    # A source with no adapter stays unavailable even when enabled.
+    unimpl = SourceRegistry([_synthetic(implemented=False)], external_enabled=True, enabled_source_ids=["synthetic_ext"])
+    assert unimpl.state("synthetic_ext") is SourceState.UNAVAILABLE
+    assert unimpl.external_lookup_permitted("synthetic_ext", ObservableType.IPV4, True) == (False, "unavailable")
     # Without a key the adapter is not configured, even when enabled.
     no_key = SourceRegistry.from_settings(_settings(TI_EXTERNAL_ENABLED=True, TI_ENABLED_SOURCES="abuseipdb"))
     assert no_key.state("abuseipdb") is SourceState.NOT_CONFIGURED
@@ -126,9 +130,10 @@ def test_registry_describes_only_what_exists_and_makes_no_unverified_claims():
     for sid in reg.ids():
         d = reg.get(sid)
         if d.kind is SourceKind.EXTERNAL_API:
-            assert d.implemented is (sid == "abuseipdb") and d.terms_status is TermsStatus.UNVERIFIED
+            assert d.implemented is True and d.terms_status is TermsStatus.UNVERIFIED
         assert d.terms_status is not TermsStatus.VERIFIED
-    assert "Deferred by the owner" in reg.get("virustotal").note
+    for sid in ("alienvault_otx", "virustotal"):
+        assert "owner must read the provider terms" in reg.get(sid).note
 
 
 def test_local_feeds_are_described_as_they_behave_today():

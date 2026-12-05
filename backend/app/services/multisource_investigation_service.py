@@ -64,6 +64,7 @@ from app.services import analysis_executor
 from app.services.attack_reference_service import resolve_attack_reference
 from app.modules.correlation.mitre import MAPPING_VERSION as _LEGACY_MAPPING_VERSION  # noqa: F401
 from app.modules.evidence_domains.bridge import is_dated, is_machine
+from app.modules.evidence_domains.ti import IndicatorProvider
 from app.modules.correlation.mitre_endpoint import ENDPOINT_MAPPING_VERSION
 from app.modules.evidence_domains.domain_attack import DOMAIN_MAPPING_VERSION
 from app.schemas.multisource import MultiSourceSection
@@ -313,13 +314,15 @@ class MultiSourceInvestigationService:
         use_llm: bool,
         force: bool,
         llm_provider: Any,
+        indicators: Optional[IndicatorProvider] = None,
     ) -> tuple[bool, dict[str, Any]]:
         """Run (or reuse) the investigation. Returns (created, stored payload). Serialised per case in-process."""
         lock = _CASE_LOCKS.setdefault(case_id, asyncio.Lock())
         try:
             async with lock:
                 return await self._start_locked(
-                    session=session, case_id=case_id, actor=actor, use_llm=use_llm, force=force, llm_provider=llm_provider
+                    session=session, case_id=case_id, actor=actor, use_llm=use_llm, force=force, llm_provider=llm_provider,
+                    indicators=indicators,
                 )
         finally:
             if not lock.locked() and not getattr(lock, "_waiters", None):
@@ -334,6 +337,7 @@ class MultiSourceInvestigationService:
         use_llm: bool,
         force: bool,
         llm_provider: Any,
+        indicators: Optional[IndicatorProvider] = None,
     ) -> tuple[bool, dict[str, Any]]:
         case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
         if case is None:
@@ -363,11 +367,13 @@ class MultiSourceInvestigationService:
 
         # The optional local ATT&CK catalogue is only needed when a model is invoked; resolved lazily, loaded at most once.
         payload = None
-        if not use_llm and analysis_executor.enabled():
+        if not use_llm and indicators is None and analysis_executor.enabled():
             # ANALYSIS_WORKER_PROCESSES > 0: the same analyze + build_payload run in a worker process (falls back to a thread if the pool breaks).
+            # The worker receives no indicator provider, so with local TI feeds loaded the run stays in-process: the result never
+            # depends on the execution mode (worker mode would otherwise silently drop the TI enrichment).
             payload = await analysis_executor.run_deterministic(records, digests, keys, fp)
         else:
-            result = await run_workflow(records, None, llm_provider if use_llm else None, digests, keys,
+            result = await run_workflow(records, None, llm_provider if use_llm else None, digests, keys, indicators=indicators,
                                         attack_reference=resolve_attack_reference() if use_llm else None)
 
         if self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), use_llm) != fp:

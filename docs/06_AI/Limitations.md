@@ -1,6 +1,13 @@
 # Limitations
 
-Written 2026-11-21. Everything here is a limit of the current prototype, stated plainly. Items marked (logged) are supported by a saved log; the others come from reading the source.
+Written 2026-11-21. Everything here is a limit of the current prototype, stated plainly.
+
+**Update 2026-12-05.** Several items below are out of date and are corrected here rather than deleted, so the history stays visible:
+- *Synthetic data only:* no longer true. 80 public third-party attack captures (538,326 records, 99.3% accepted) run through the real adapters (`docs/10_Research/Real_Format_Ingestion_Result.md`, `Investigation_Effort_Benchmark.md`).
+- *One provider:* a hosted opt-in provider (Cloudflare Workers AI, ADR-016) exists beside local Ollama; see `Hosted_AI.md`. Local models compared under the same guardrails: see `docs/06_AI/Local_Model_Comparison.md` when present.
+- *0 of 19 scenarios captured:* see `Evaluation.md` for the current state.
+- *RAG:* retrieval is measured (`docs/10_Research/RAG_Retrieval_Evaluation.md`, `RAG_Abstention_Study.md`); unanswerable questions still receive chunks.
+- *Prompt injection:* a real-model harness now exists (`backend/evaluation_tools/prompt_injection_eval.py`); results are in `docs/06_AI/Prompt_Injection_Evaluation.md` when present. Items marked (logged) are supported by a saved log; the others come from reading the source.
 
 ## Evidence and data
 - **Synthetic data only.** All samples and scenarios are author-built. No real vendor export has been run through any adapter. The adapters accept sample-shaped JSON; their support for the real formats of the vendors they name is unverified.

@@ -5,6 +5,7 @@ AISOP's AI layer is optional and modular. The built-in provider is local Ollama 
 ## What is and is not true today
 - Implemented and tested: a provider registry (`register_llm_provider`), the `LLMProvider` protocol, a contract checker (a developer script outside the product tree, `backend/scripts/llm_provider_contract.py`), and the local Ollama provider (built in, the default).
 - Not implemented: any second provider. The folders `providers/openai`, `providers/anthropic` and `providers/gemini` are empty placeholders and do nothing.
+- Update 2026-12-05: two more providers now exist, both opt-in. One is Cloudflare Workers AI (ADR-016). The other is an OpenAI-compatible chat-completions provider (`providers/openai_compatible`, `LLM_PROVIDER=openai_compatible`), tested only with a mocked transport. See `Hosted_AI.md`. The `openai`, `anthropic` and `gemini` placeholder folders are still empty.
 - The AI layer never decides facts. Whatever a provider returns goes through the same evidence-sufficiency gate and claim verification as Ollama output, and stays labelled as AI output, never as observed evidence.
 
 ## Rules every provider inherits (they are enforced by the core, not by the provider)

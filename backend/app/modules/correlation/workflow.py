@@ -466,8 +466,11 @@ async def _llm_for_incident(analysis: IncidentAnalysis, provider: Any, attack_re
         return
     try:
         parsed = parser.parse(raw, context)
-        analysis.llm_result = apply_sufficiency_disclosure(validator.validate(parsed, context, assessment), assessment)
-        analysis.llm_status = "validated"
+        checked = validator.validate(parsed, context, assessment)
+        analysis.llm_result = apply_sufficiency_disclosure(checked, assessment)
+        # A parsed answer that the guardrails rejected (ungrounded narrative, suspected prompt injection) is shown as the
+        # deterministic fallback, so the status says so instead of "validated".
+        analysis.llm_status = "fallback:GuardrailRejected" if checked.decision == GuardrailDecision.REJECT_TO_FALLBACK else "validated"
     except Exception as exc:  # noqa: BLE001
         analysis.llm_result = apply_sufficiency_disclosure(fallback(f"Response parsing failed ({type(exc).__name__})"), assessment)
         analysis.llm_status = f"fallback:{type(exc).__name__}"

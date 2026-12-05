@@ -7,8 +7,10 @@ incident. An enrichment therefore (a) is produced only for entities that appear 
 changes corroboration, sufficiency or ATT&CK mapping (those use observed evidence only).
 
 ``IndicatorProvider`` is a synchronous, offline contract. ``StaticIndicatorSet`` serves synthetic and locally
-curated indicators; the async ``LocalThreatIntelEngine`` (TI-2/TI-3) is NOT wired here (PARTIAL: it would be adapted
-behind the same contract). No external API is called.
+curated indicators. ``LocalFeedIndicatorProvider`` adapts the application's offline ``LocalFeedManager`` (the feeds
+behind ``LocalThreatIntelEngine``) to the same contract; the multi-source investigation passes it when local feeds are
+loaded. It reads the in-memory feeds synchronously and bypasses the engine's async cache and verdict merging: each
+feed record becomes its own match. URLs are not looked up (no local feed carries them). No external API is called.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from typing import Any, ClassVar, Iterable, Optional, Protocol
 from app.modules.evidence.independence import canonical_entity_value
 from app.modules.evidence_domains.model import Observation, TrustClass
 from app.modules.threatintel.disclosure import ExternalDisclosurePolicy, evaluate_external_disclosure
+from app.modules.threatintel.registry import SourceRegistry, UnknownSourceError
+from app.modules.threatintel.validation import normalize_observable
 
 ENRICHABLE_TYPES = frozenset({"ip", "domain", "file_hash", "url"})
 MAX_ENRICHMENTS = 100
@@ -126,6 +130,80 @@ class StaticIndicatorSet:
         return list(self.indicators.get((entity_type, canonical_entity_value(entity_type, value)), []))
 
 
+def _bounded(text: Optional[str]) -> Optional[str]:
+    """Feed text is untrusted: printable characters only, at most ``_MAX_TEXT``; ``None`` when nothing remains."""
+    if not text:
+        return None
+    clean = "".join(ch for ch in str(text) if ch.isprintable()).strip()[:_MAX_TEXT].strip()
+    return clean or None
+
+
+class LocalFeedIndicatorProvider:
+    """Synchronous, offline adapter over a ``LocalFeedManager`` (duck-typed: ``get_indicators`` and ``is_stale``).
+
+    One ``IndicatorMatch`` per matching feed record, with only the provenance the record actually carries: ``retrieved_at``
+    is the feed's parse time (when AISOP obtained it), ``source_observed_at``/``source_updated_at`` are the record's
+    ``first_seen``/``last_seen`` and stay ``None`` when the feed gave none. Invalid or unsupported values return ``[]``."""
+
+    is_local_only: ClassVar[bool] = True
+    _HINTS: ClassVar[dict[str, str]] = {"ip": "ip", "domain": "domain", "file_hash": "file_hash"}  # normalize_observable type hints
+
+    def __init__(self, feed_manager: Any, registry: Optional[SourceRegistry] = None) -> None:
+        self.feed_manager = feed_manager
+        self.registry = registry or SourceRegistry()
+
+    @classmethod
+    def from_engine(cls, engine: Any) -> Optional["LocalFeedIndicatorProvider"]:
+        """The provider for the app's ``LocalThreatIntelEngine``, or ``None`` when there is no engine or no feed is loaded."""
+        manager = getattr(engine, "feed_manager", None)
+        if manager is None:
+            return None
+        try:
+            return cls(manager) if manager.total_indicators() > 0 else None
+        except Exception:  # noqa: BLE001 - enrichment is optional context
+            return None
+
+    def _descriptor(self, feed_id: str) -> tuple[str, tuple[str, ...]]:
+        try:
+            d = self.registry.get(feed_id)
+            return d.display_name, tuple(d.lineage)
+        except UnknownSourceError:
+            return feed_id, ()
+
+    def _match(self, record: Any) -> IndicatorMatch:
+        feed_id = str(record.source_feed)
+        display, lineage = self._descriptor(feed_id)
+        verdict = getattr(record.verdict, "value", record.verdict)
+        parts = [f"Listed in {display} as {verdict}"]
+        if record.threat_category:
+            parts.append(f"category {record.threat_category}")
+        if record.malware_family:
+            parts.append(f"malware family {record.malware_family}")
+        stale = self.feed_manager.is_stale(feed_id)
+        if stale:  # visible in the description too, since the UI shows the description but not the provenance block
+            parts.append("feed is stale")
+        version = record.feed_version or (f"sha256:{record.feed_checksum}" if record.feed_checksum else None)
+        return IndicatorMatch(
+            source=_bounded(display) or "local feed", description=_bounded("; ".join(parts)) or "Listed in a local feed",
+            kind="local_feed", reference=_bounded(record.source_reference),
+            source_id=_bounded(feed_id), retrieved_at=record.feed_retrieved_at,
+            source_observed_at=record.first_seen, source_updated_at=record.last_seen,
+            dataset_version=_bounded(version), lineage=lineage,
+            freshness="stale" if stale else "fresh",
+        )
+
+    def lookup(self, entity_type: str, value: str) -> list[IndicatorMatch]:
+        hint = self._HINTS.get(entity_type)
+        if hint is None:
+            return []
+        try:
+            observable = normalize_observable(value, hint)
+            records = self.feed_manager.get_indicators(observable.type, observable.normalized_value)
+            return [self._match(r) for r in records]
+        except Exception:  # noqa: BLE001 - invalid value or feed failure: no enrichment, never an exception
+            return []
+
+
 @dataclass(frozen=True)
 class Enrichment:
     entity: tuple[str, str]
@@ -203,4 +281,4 @@ def enrich(observations: Iterable[Observation], provider: Optional[IndicatorProv
     return out
 
 
-__all__ = ["Enrichment", "IndicatorMatch", "IndicatorProvider", "StaticIndicatorSet", "enrich"]
+__all__ = ["Enrichment", "IndicatorMatch", "IndicatorProvider", "LocalFeedIndicatorProvider", "StaticIndicatorSet", "enrich"]

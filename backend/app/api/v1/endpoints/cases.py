@@ -57,6 +57,7 @@ from app.modules.ai.guardrails import InvestigationValidationResult
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.ai.llm.manager import get_llm_provider_or_inert
 from app.modules.ai.llm.protocol import LLMProvider
+from app.modules.evidence_domains.ti import LocalFeedIndicatorProvider
 from app.modules.threatintel.local_engine import LocalThreatIntelEngine
 
 
@@ -531,6 +532,7 @@ async def start_multisource_investigation(
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
     llm: LLMProvider = Depends(get_case_llm_provider),
+    ti_engine: LocalThreatIntelEngine | None = Depends(get_threat_intel_engine),
 ) -> dict[str, Any]:
     """
     Human-initiated investigation of the evidence linked to this case: normalization of the preserved raw
@@ -545,6 +547,7 @@ async def start_multisource_investigation(
     try:
         created, payload = await MultiSourceInvestigationService().start(
             session=session, case_id=case_id, actor=analyst, use_llm=request.use_llm, force=request.force, llm_provider=llm,
+            indicators=LocalFeedIndicatorProvider.from_engine(ti_engine),  # offline local feeds only: TI context, never evidence
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)

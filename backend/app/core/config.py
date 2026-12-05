@@ -164,6 +164,20 @@ class Settings(BaseSettings):
         gt=0,
         description="Neurons this process may spend per UTC day. Workers AI's free allowance is 10,000; stopping below it keeps a public demo free.",
     )
+    # ── OpenAI-compatible chat-completions provider, OPT-IN only (LLM_PROVIDER=openai_compatible) ──────────────
+    OPENAI_COMPATIBLE_BASE_URL: str = Field(
+        default="",
+        description=(
+            "Base URL including the API version, e.g. http://127.0.0.1:1234/v1 (LM Studio) or https://api.openai.com/v1. Empty (default) = "
+            "not configured. A loopback URL counts as local; any other host needs LLM_ALLOW_EXTERNAL_PROVIDER=true and https."
+        ),
+    )
+    OPENAI_COMPATIBLE_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Bearer key for the OpenAI-compatible service (optional for local servers). Secret: set it only in the host's environment.",
+    )
+    OPENAI_COMPATIBLE_MODEL: str = Field(default="", description="Model id the OpenAI-compatible service expects. Empty (default) = not configured.")
+    OPENAI_COMPATIBLE_TIMEOUT_SECONDS: int = Field(default=120, gt=0)
     EMBEDDING_PROVIDER: str = Field(
         default="ollama",
         description="'ollama' (local, default) or 'cloudflare_workers_ai' (external, needs LLM_ALLOW_EXTERNAL_PROVIDER). Vectors from different models are not comparable: re-embed the knowledge base when this changes.",

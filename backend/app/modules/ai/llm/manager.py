@@ -86,6 +86,40 @@ def _cloudflare_factory(cfg: Settings) -> LLMProvider:
 register_llm_provider("cloudflare_workers_ai", _cloudflare_factory)  # OPT-IN, external (ADR-016): synthetic demo data only
 
 
+def _openai_compatible_factory(cfg: Settings) -> LLMProvider:
+    """
+    Loopback base URL = local (as for Ollama). Any other host is a third-party service: it needs LLM_ALLOW_EXTERNAL_PROVIDER=true (the
+    Cloudflare opt-in) and https, because the Bearer key and the evidence text would otherwise cross the network in clear.
+    """
+    from urllib.parse import urlsplit
+
+    from app.modules.ai.llm.locality import is_local_host
+    from app.modules.ai.providers.openai_compatible.provider import OpenAICompatibleProvider
+
+    base_url, model = (cfg.OPENAI_COMPATIBLE_BASE_URL or "").strip(), (cfg.OPENAI_COMPATIBLE_MODEL or "").strip()
+    if not base_url or not model:
+        raise LLMConfigurationError("The OpenAI-compatible provider needs OPENAI_COMPATIBLE_BASE_URL and OPENAI_COMPATIBLE_MODEL.")
+    assert_endpoint_allowed(base_url, allow_non_local=True)  # syntax only: http(s), a host, no credentials in the URL
+    parts = urlsplit(base_url)
+    if not is_local_host(parts.hostname):
+        if not cfg.LLM_ALLOW_EXTERNAL_PROVIDER:
+            raise LLMConfigurationError(
+                "An external AI provider is configured but not allowed. Setting LLM_ALLOW_EXTERNAL_PROVIDER=true is an explicit decision "
+                "to send prompts and evidence text to a third-party service."
+            )
+        if parts.scheme.lower() != "https":
+            raise LLMConfigurationError("An external OpenAI-compatible endpoint must use https.")
+    return OpenAICompatibleProvider(
+        base_url=base_url,
+        model=model,
+        api_key=cfg.OPENAI_COMPATIBLE_API_KEY,
+        timeout_seconds=cfg.OPENAI_COMPATIBLE_TIMEOUT_SECONDS,
+    )
+
+
+register_llm_provider("openai_compatible", _openai_compatible_factory)  # OPT-IN; external unless the base URL is loopback
+
+
 def get_llm_provider(settings: Settings | None = None) -> LLMProvider:
     """
     Factory to retrieve the configured LLM provider instance.
