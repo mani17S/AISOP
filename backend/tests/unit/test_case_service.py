@@ -528,7 +528,7 @@ class TestCaseServiceFallbackContract:
 
 
 
-def _fx(verdict, rule="suff-v5"):
+def _fx(verdict, rule="suff-v6"):
     return {"sufficiency": {"verdict": verdict, "rule_version": rule, "reason_codes": []}}
 
 
@@ -536,8 +536,8 @@ def _fx(verdict, rule="suff-v5"):
 _SUFFICIENCY_FIXTURES = {
     "worst_of": {"incidents": [_fx("sufficient", "a"), _fx("insufficient", "b"), _fx("limited", "c")], "truncation": {"incidents_total": 3}},
     "single": {"incidents": [_fx("sufficient")], "truncation": {"incidents_total": 1}},
-    "batch_only": {"incidents": [], "batch_sufficiency": {"verdict": "limited", "rule_version": "suff-v5"}, "truncation": {"incidents_total": 0}},
-    "batch_only_no_incidents_key": {"batch_sufficiency": {"verdict": "insufficient", "rule_version": "suff-v5"}},
+    "batch_only": {"incidents": [], "batch_sufficiency": {"verdict": "limited", "rule_version": "suff-v6"}, "truncation": {"incidents_total": 0}},
+    "batch_only_no_incidents_key": {"batch_sufficiency": {"verdict": "insufficient", "rule_version": "suff-v6"}},
     "truncated_true": {"incidents": [_fx("limited")] * 25, "truncation": {"incidents_total": 31, "incidents_listed": 25}},
     "truncated_false": {"incidents": [_fx("limited")] * 2, "truncation": {"incidents_total": 2}},
     "truncation_unknown": {"incidents": [_fx("limited")]},
@@ -590,7 +590,7 @@ class TestCaseSufficiencyReadModel:
         return analyst, case
 
     @staticmethod
-    def _inc(verdict, rule="suff-v5"):
+    def _inc(verdict, rule="suff-v6"):
         return {"sufficiency": {"verdict": verdict, "rule_version": rule, "reason_codes": []}}
 
     @staticmethod
@@ -607,10 +607,10 @@ class TestCaseSufficiencyReadModel:
     @pytest.mark.anyio
     async def test_latest_run_wins(self, db_session):
         old = {"incidents": [self._inc("insufficient", "old")], "truncation": {"incidents_total": 1}}
-        new = {"incidents": [self._inc("sufficient", "suff-v5")], "truncation": {"incidents_total": 1}}
+        new = {"incidents": [self._inc("sufficient", "suff-v6")], "truncation": {"incidents_total": 1}}
         analyst, case = await self._seed(db_session, [(self._t(5), new), (self._t(1), old)])
         detail = await CaseService().get_case_detail(db_session, case.id)
-        assert detail.sufficiency_verdict.value == "sufficient" and detail.sufficiency_rule_version == "suff-v5"
+        assert detail.sufficiency_verdict.value == "sufficient" and detail.sufficiency_rule_version == "suff-v6"
         assert detail.sufficiency_assessed_at.replace(tzinfo=timezone.utc) == self._t(5)
         assert detail.sufficiency_incidents_truncated is False
 
@@ -624,7 +624,7 @@ class TestCaseSufficiencyReadModel:
 
     @pytest.mark.anyio
     async def test_batch_sufficiency_used_only_when_no_incident_formed(self, db_session):
-        d = {"incidents": [], "batch_sufficiency": {"verdict": "limited", "rule_version": "suff-v5"}, "truncation": {"incidents_total": 0}}
+        d = {"incidents": [], "batch_sufficiency": {"verdict": "limited", "rule_version": "suff-v6"}, "truncation": {"incidents_total": 0}}
         analyst, case = await self._seed(db_session, [(self._t(1), d)])
         detail = await CaseService().get_case_detail(db_session, case.id)
         assert detail.sufficiency_verdict.value == "limited" and detail.sufficiency_incidents_truncated is False
@@ -854,7 +854,7 @@ class TestCaseSufficiencyReadModel:
         d = _SUFFICIENCY_FIXTURES["single"]
         with_key, without = await self._seed_cases(db_session, [self._with_summary(d), d])
         rows = {r[0]: r[3] for r in (await db_session.execute(_latest_verdict_query([with_key, without]))).all()}
-        assert rows[with_key] == {"schema": 1, "verdict": "sufficient", "rule_version": "suff-v5", "truncated": False}
+        assert rows[with_key] == {"schema": 1, "verdict": "sufficient", "rule_version": "suff-v6", "truncated": False}
         assert rows[without] is None
 
     @pytest.mark.anyio

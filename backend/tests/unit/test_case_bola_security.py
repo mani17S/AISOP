@@ -1104,7 +1104,7 @@ class TestBolaSufficiencyVerdict:
         db_session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=ctx.case_101.id, actor_analyst_id=ctx.lead_analyst.id, actor_username="lead_soc",
             action="case_multisource_investigation", created_at=datetime.now(timezone.utc),
-            details={"incidents": [{"sufficiency": {"verdict": verdict, "rule_version": "suff-v5"}}], "truncation": {"incidents_total": 1}},
+            details={"incidents": [{"sufficiency": {"verdict": verdict, "rule_version": "suff-v6"}}], "truncation": {"incidents_total": 1}},
         ))
         await db_session.commit()
 

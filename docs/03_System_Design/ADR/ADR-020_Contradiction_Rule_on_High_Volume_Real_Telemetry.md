@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-020 |
-| **Status** | **PROPOSED 2026-12-04.** Not implemented. The sufficiency gate is not changed by this document. |
+| **Status** | **APPROVED 2026-12-05 (owner: "do one after the other"); implemented as option 2, rule table `suff-v6`, uncommitted at time of writing.** Verdicts on the hash-locked cases are unchanged; the pinned fingerprints were re-pinned only because the rule label is part of the assessment hash (see Implementation). |
 | **Date** | 2026-12-04 |
 | **Relates to** | ADR-008 (sufficiency gate), ADR-013 (contradiction-aware sufficiency), ADR-017 (vantage independence), ADR-012 (Detection Engineering, which declines to build rules from contradictory evidence), `docs/10_Research/Detection_Rules_Evaluation.md` |
 | **Would change** | Which events the gate calls "the same record with conflicting content"; the rule table label (`suff-v5` to `suff-v6`); the investigation fingerprint. |
@@ -45,4 +45,23 @@ Recommended: option 2, then measure.
 That the rule is wrong in design (it was built for a real class of conflict and still catches it), or that the 37% figure holds for any other data set. It is one third-party source.
 
 ## Decision
-Pending the owner.
+Option 2, approved by the owner on 2026-12-05 ("do one after the other").
+
+## Implementation and measurement (2026-12-05)
+- **What changed.** Each context event carries a `record_identity`: a SHA-256 of its whitelisted typed source fields (`source_fields`). It is excluded from serialisation, so no context hash moves. The gate's "same record, conflicting content" key now includes it, so two distinct records that share a timestamp and a sanitised attribute set are no longer grouped. The rule table is `suff-v6`.
+- **Locked cases.** The verdict, findings and contradictions of every pinned case are unchanged. The pinned fingerprints were re-pinned because the rule label is inside `assessment_sha256`. For each case, the output with the label set back to `suff-v5` reproduces the old pin exactly. The demo 05 case has no assessment and did not move.
+- **Tests.** `backend/tests/unit/test_adr020_contradiction_identity.py`: distinct same-millisecond records do not contradict; one record reported twice with conflicting content still does; a conflicting outcome on the same event still does. The first test was confirmed to fail when the identity is withheld.
+- **80 public captures (contradiction findings, whole pipeline on HEAD versus the working tree).**
+
+| | HEAD (before) | suff-v6 (after) |
+|---|---|---|
+| Captures with any contradiction finding | 80 of 80 | 80 of 80 |
+| Contradiction findings | 875 | 748 |
+| Of which same-millisecond, same source, distinct raw | 862 | 735 |
+| Of which success against failure | 3 | 3 |
+| Of which other | 10 | 10 |
+| Abstentions `CONTRADICTORY_EVIDENCE` (events, rule replay) | 41 | 40 |
+
+**Reading it.** The change removes about 15% of the findings and one abstention. It does not change which captures are affected. Most remaining same-millisecond findings are groups where the typed fields are identical but the raw bytes differ. Option 2 deliberately keeps these as contradictions, since they are repeats that differ only in the forwarder envelope. That is still a limitation: the measured "97% of findings are false positives" figure from the proposal is not fully resolved, only the part where the records' typed fields differ. A finding is also an incident-level item whose evidence list is the union of every flagged group, so the finding count is coarse.
+
+**Not done.** The fresh Opus review in acceptance condition 5 has not been run. The demo investigations are stale until they are run again under `suff-v6`.

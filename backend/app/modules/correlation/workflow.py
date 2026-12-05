@@ -22,6 +22,8 @@ deliberately: the gate is deterministic and fails closed (AiSOC's verdict gate f
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -136,6 +138,14 @@ class WorkflowResult:
         }
 
 
+def _record_identity(e: CorrelationEvent) -> Optional[str]:
+    """ADR-020: a digest of the record's typed source fields, or None when the source supplies none."""
+    fields = tuple(e.source_fields or ())
+    if not fields:
+        return None
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def _event_type(e: CorrelationEvent) -> str:
     if e.evidence_type:  # ADR-011 source-agnostic observation: the canonical type is the event type
         return e.evidence_type
@@ -194,6 +204,7 @@ def build_incident_context(
             severity=e.severity,
             source_identifier=e.host or f"sensor:{e.source_type}",
             summary=e.title or "event",
+            record_identity=_record_identity(e),
             attributes={
                 k: v for k, v in {
                     "source_type": e.source_type, "source_event_id": e.source_event_id, "user": e.user, "src_ip": e.src_ip, "dst_ip": e.dst_ip,

@@ -337,7 +337,9 @@ def assess_evidence_sufficiency(
     for e in events:
         ident = (e.source_identifier, e.event_id, e.timestamp_utc, e.action)
         by_identity.setdefault(ident, []).append(e)
-        by_content.setdefault(ident + (e.outcome, _canon(e.attributes)), []).append(e)
+        # ADR-020: two distinct records with different typed fields (for example two Sysmon process-access events in one
+        # millisecond) are different events, not one event reported with conflicting content.
+        by_content.setdefault(ident + (e.outcome, _canon(e.attributes), e.record_identity), []).append(e)
         who = frozenset(t for t in ents_by_event.get(e.event_uuid, ()) if t[0] in ("host", "user", "ip", "domain"))
         by_logical.setdefault((e.source_identifier, e.event_id, e.action, who), []).append(e)
     contradictory: set[uuid.UUID] = set()

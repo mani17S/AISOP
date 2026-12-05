@@ -36,7 +36,7 @@ _FIELDS = ("sufficiency_verdict", "sufficiency_rule_version", "sufficiency_asses
 _SEQ = itertools.count(7000)
 _RUN_AT = datetime(2026, 11, 25, 10, 1, tzinfo=timezone.utc)
 
-_LIMITED = {"incidents": [{"sufficiency": {"verdict": "limited", "rule_version": "suff-v5", "reason_codes": []}}],
+_LIMITED = {"incidents": [{"sufficiency": {"verdict": "limited", "rule_version": "suff-v6", "reason_codes": []}}],
             "truncation": {"incidents_total": 1}}
 _INSUFFICIENT = {"incidents": [{"sufficiency": {"verdict": "sufficient", "rule_version": "a", "reason_codes": []}},
                                {"sufficiency": {"verdict": "insufficient", "rule_version": "b", "reason_codes": []}}],

@@ -117,6 +117,12 @@ class ContextEventItem(BaseModel):
     attributes: dict[str, Any] = Field(
         default_factory=dict, description="Sanitized key event attributes"
     )
+    # ADR-020: digest of the record's typed source fields. Used only by the contradiction check to tell two distinct
+    # events apart; excluded from serialisation so no context hash changes.
+    record_identity: Optional[str] = Field(
+        default=None, max_length=64, exclude=True,
+        description="Digest of the typed source fields (contradiction check only; never serialised)",
+    )
 
     @field_validator("timestamp_utc", mode="after")
     @classmethod
