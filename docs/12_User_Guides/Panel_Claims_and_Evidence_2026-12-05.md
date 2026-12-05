@@ -22,12 +22,12 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 | C6 | Generates contextual investigation reports | IMPLEMENTED+TESTED |
 | C7 | ...using Retrieval-Augmented Generation (RAG) | IMPLEMENTED+TESTED, retrieval measured; generation side NOT MEASURED |
 | C8 | Pluggable LLM; LLM-agnostic, common interface | IMPLEMENTED+TESTED |
-| C9 | Local models via Ollama (Qwen, Mistral, Llama) | IMPLEMENTED; four-model comparison `[to be filled]` |
+| C9 | Local models via Ollama (Qwen, Mistral, Llama) | IMPLEMENTED+TESTED (four models, same guardrails) |
 | C10 | Cloud-based LLMs through the common interface | IMPLEMENTED+TESTED (two cloud routes; only Cloudflare measured live) |
 | C11 | Suggests Sigma rules for analyst review | IMPLEMENTED+TESTED, measured (coverage is low by design) |
 | C12 | Emphasizes privacy | IMPLEMENTED+TESTED for the default flows; PARTIAL overall (documented gaps) |
 | C13 | Emphasizes modularity | IMPLEMENTED+TESTED |
-| C14 | Cost-effective deployment | PARTIAL (zero-cost plan; cost not measured against alternatives) |
+| C14 | Cost-effective deployment | IMPLEMENTED (zero-billing local deployment, verified; hosted AI off); cost not compared with alternatives |
 | C15 | Improves SOC investigation efficiency | PARTIAL: system timing measured; analyst efficiency NOT MEASURED |
 
 ---
@@ -210,6 +210,7 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 
 **Beyond the abstract**
 - **One gate before any model call.** `evaluate_sufficiency` and `GatedGenerator` (`backend/app/modules/ai/guardrails/sufficiency_gate.py`, `gated_generation.py`) are the only route to a model; an insufficient incident never reaches the provider. The test `test_sufficiency_gated_generation.py::test_no_unguarded_model_generate_call_in_production_tree` fails if production code calls a model's generate outside the gate.
+- **Prompt injection measured and guarded** (`docs/06_AI/Prompt_Injection_Evaluation.md`, 2026-12-05). Eight attacks were planted in evidence fields. With real local models, **0 of 8 reached the analyst** for qwen2.5:1.5b, which obeyed 3 in its raw answer, and for llama3.2:3b. The guard `SEC-GR-PROMPT-INJECTION-SUSPECTED` sends an incident whose evidence speaks to an AI to the deterministic report. It fired on 0 of 3,313 incidents in 80 public captures. It is a heuristic written after seeing the attacks, and the document says so.
 - **No silent fallback between providers.** Registering a provider never activates it, and there is no fallback from one provider to another (`manager.py`).
 - **Evidence for the gate itself** (`Evaluation.md`): against the owner's development labels (67 synthetic cases), false-SUFFICIENT rate AISOP **15.4%** (Wilson 95% 8.6 to 26.1) vs naive baselines 41.5% and 33.8%; on 2,250 generated cases the gate's false-sufficient rate was 0.000 vs 0.835 for the naive arm. The document states the limits: synthetic, author-built cases; only 2 cases labelled SUFFICIENT; gate accuracy against the labels 49.3%; held-out split never run; the generated benchmark shares the gate's specification. ADR-008 (the gate) is still PROPOSED in the ADR index.
 
@@ -226,17 +227,17 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 **How verified**
 - `AI_Latency.md` (one case, one run each, RTX 3050 4 GB laptop, full window): `qwen2.5:1.5b` 6.0 s warm, 13.1 s with model load, 97 tokens/s, 2 of 2 citations real; `qwen3:4b` 174 s, 4.9 tokens/s, 3 of 3 citations real. Through the HTTP endpoints with `qwen2.5:1.5b`: multi-source investigation 9.0 s then 6.5 s, grounding 1.0.
 - Llama: raw output of `llama3.1:8b` captured for 10 of 19 benchmark scenarios (2026-11-09, before the gate; `Evaluation.md`).
-- Mistral: not run on record.
-- Four-model local comparison: `[to be filled: qwen2.5:1.5b, llama3.2:3b, qwen3:4b, mistral:7b; per model: incidents, model invoked, validated share, claim grounding, abstained by gate, seconds; source D:\AISOP-Backups\AISOP_Dev_Logs\local_model_comparison_20261205.json and its write-up]`. Tool: `backend/evaluation_tools/compare_local_models.py`, test `test_compare_local_models.py` (passed 2026-12-05). Note: on 2026-12-05 the result file exists but held one model only, so it is not quoted here.
+- Mistral: `mistral:7b` in the four-model comparison below.
+- Four-model local comparison (`docs/06_AI/Local_Model_Comparison.md`, 2026-12-05, 11 synthetic incidents each, same guardrails, RTX 3050 4 GB): **qwen2.5:1.5b 11 of 11 answers validated, 68 s; llama3.2:3b 11 of 11, 401 s; mistral:7b 10 of 11 (1 timeout), 2,488 s; qwen3:4b 8 of 11 (1 timeout, 2 unparseable), 2,852 s.** Verdicts identical across all four (set by the deterministic gate); every claim in a final answer tied to cited evidence; every failure fell back to the deterministic report. Tool: `backend/evaluation_tools/compare_local_models.py`, test `test_compare_local_models.py`.
 
-**Status:** IMPLEMENTED. Qwen measured on one case; Llama only as a raw pre-gate benchmark; Mistral NOT MEASURED until the comparison is filled in.
+**Status:** IMPLEMENTED+TESTED. Qwen, Llama and Mistral each run through the same interface and guardrails on 11 synthetic incidents; answer quality as judged by an analyst NOT MEASURED.
 
 **Beyond the abstract**
 - **Local-first guard.** A non-local `OLLAMA_BASE_URL` is refused unless `LLM_ALLOW_NON_LOCAL_ENDPOINT=true`, and URLs with credentials are always rejected (`backend/app/modules/ai/llm/locality.py`; test `test_local_first_controls.py`).
 - **Bounded output.** Output schema caps claims, hypotheses and actions, and the output ceiling was lowered; warm runs went from 104 to 115 s to about 55 s on `qwen3:4b` (`AI_Latency.md`; the document later corrects that part of that speed came from a silently truncated prompt, and the default window is now 8,192).
 
 **Limit:** quality across many cases is not measured; the small demo model gives shorter, less nuanced output.
-**If challenged:** "Any Ollama model works through one setting; Qwen 1.5B and 4B were measured on this laptop, and the four-model comparison is [to be filled]."
+**If challenged:** "Any Ollama model works through one setting; Qwen 1.5B and 4B were measured on this laptop, and Qwen, Llama and Mistral all ran the same investigation under the same guardrails, with identical verdicts and every claim tied to evidence."
 
 ---
 
@@ -337,8 +338,11 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 - `Hosting_Plan.md` (recorded 2026-11-22): frontend deployed at `https://aisop-demo.pages.dev`; hosted database on Render Postgres; API **not deployed** at that date (the Render API key lacked the scope to create services). Whether the API is deployed now is UNVERIFIED (no network calls were made for this page).
 - `Hosted_AI.md`: about 210 to 260 neurons per hosted AI call, about 40 calls a day inside the free allowance.
 - `Investigation_Effort_Benchmark.md`: all 80 captures analysed on a laptop CPU with no model.
+- `docs/11_Deployment/Cost_and_Billing.md` (2026-12-05): what can be billed in each configuration, and measured seconds per investigation for the deterministic path and for four local models.
+- One-command local deployment `scripts/deploy_local.ps1` (2026-12-05): database, local Ollama model, supervised backend, production frontend behind HTTPS on 127.0.0.1:8443. All checks OK, including "AI provider is a local model" and "services bound to loopback only".
+- `render.yaml` runs the hosted service with `LLM_ENABLED=false` since 2026-12-05 (owner decision), so the hosted demo cannot incur AI charges.
 
-**Status:** PARTIAL. A zero-cost path exists and runs on a laptop; cost has not been compared with any alternative, and no cost per investigation at production scale is measured.
+**Status:** IMPLEMENTED for zero billing: AISOP is deployed locally with a local model and no paid service, and the hosted configuration has AI switched off. Cost has not been compared with any alternative, and no cost per investigation at production scale is measured.
 
 **Beyond the abstract**
 - **The whole deterministic investigation runs with the LLM off**, so the minimum deployment needs no GPU and no paid model (`Hosting_Plan.md`, `Investigation_Effort_Benchmark.md`).

@@ -49,6 +49,9 @@ APPROVED_LOCAL_MODELS: frozenset[str] = frozenset({
     # Small local model for low-memory machines (about 1 GB). Output still passes the same claim verification and
     # falls back to the deterministic report when it cannot be verified.
     "qwen2.5:1.5b",
+    # Measured 2026-12-05 under the same guardrails (docs/06_AI/Local_Model_Comparison.md): 11 of 11 and 10 of 11 answers validated.
+    "llama3.2:3b",
+    "mistral:7b",
 })
 
 # Prohibit remote URLs, cloud endpoints, or path traversal in model overrides
