@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-021 |
-| **Status** | **PROPOSED 2026-12-04.** Not implemented. |
+| **Status** | **APPROVED 2026-12-05 (owner: "do one after the other and go ahead", after option A of the vantage rule was recommended); implemented as option 2 with vantage option A.** See Implementation. |
 | **Date** | 2026-12-04 |
 | **Relates to** | ADR-007 (vendor-neutral ingestion), ADR-011 (evidence domains), ADR-017 (vantage independence), `docs/10_Research/Real_Format_Ingestion_Result.md` |
 | **Would change** | A new adapter, one new source type, and (unless handled, see below) how many vantage points a host appears to have. |
@@ -28,4 +28,27 @@ Recommended: option 2, after the owner decides the vantage rule.
 No change to the locked development cases; a test that a script block containing markup, long text or an embedded rule-like string is bounded and inert; a test that PowerShell and Sysmon records from one host do not by themselves lift a verdict; the before and after accepted share and timing on the 80 captures; a fresh Opus review.
 
 ## Decision
-Pending the owner.
+Option 2 (a narrow adapter for 4103, 4104 and 800), with vantage option A: a PowerShell channel shares Sysmon's vantage on the same host. Approved by the owner on 2026-12-05.
+
+## Implementation and measurement (2026-12-05)
+- **Adapter:** `backend/app/modules/alerts/adapters/powershell_adapter.py`, source type `powershell`, registered after Windows Security. It claims only Operational 4103 and 4104 and Windows PowerShell 800; lifecycle and other PowerShell events stay rejected as `NO_ADAPTER`.
+- **Untrusted text (risk 1):** the script or pipeline text is kept only as a bounded observable (`powershell_script`, 2,000 characters, relevance "context"). It is never a command line, a process or a technique. The full text stays in the raw record with its SHA-256.
+- **No invented process or time (risk 4):** no process is created, so process-based ATT&CK rules do not fire. Time comes only from zoned fields. A record that has only the forwarder's local `EventTime` is rejected. The host is `Hostname`, never the collector's `host` field.
+- **Vantage (risk 2):** in the multi-source investigation each PowerShell record carries `vantage = sysmon@<host>`, the string the gate derives for Sysmon on that host (ADR-017). A PowerShell record and a Sysmon record from one host are one witness. Other sources' attributes are unchanged. In the case-scoped path, alert vantage is unknown for every source, as before, so the cap does not apply there either way.
+- **Contradiction check (ADR-020):** the typed fields of a PowerShell record are its identifiers plus a SHA-256 of the script text. Two distinct scripts in one millisecond are two records, and the attacker-controlled text never enters these fields.
+- **Tests:** `backend/tests/unit/test_powershell_adapter.py` (claims, host and time, bounded inert hostile text, distinct scripts, shared vantage). PowerShell was added to the adapter fixture set that every adapter must pass (own adapter, raw digest kept, missing time rejected, no global identity invented). The 10 pinned analysis outputs are unchanged.
+
+**80 public captures, before and after**
+
+| | Before (HEAD with ADR-020) | After |
+|---|---|---|
+| Records accepted | 495,763 of 538,326 (92.1%) | 534,539 (99.3%) |
+| Records rejected | 42,563 | 3,787 (3,785 no adapter, 2 missing timestamp) |
+| Remaining PowerShell rejections | 41,000 or more | 2,209 (event IDs deliberately not read) |
+| Contradiction findings | 748 | 756 |
+| Captures with a contradiction finding | 80 of 80 | 80 of 80 |
+| Full analysis time for all 80 captures | 380 s (the pre-ADR-020 tree, run at the same time) | 387 s |
+
+The proposal estimated about 99.7%; it counted all PowerShell events, while option 2 reads three. The rise in contradiction findings is small (8) because distinct scripts have distinct identities. The two timing runs ran concurrently on one CPU, so they compare with each other but are not absolute figures.
+
+**Not done:** an independent review of the adapter. No ATT&CK rule reads script text yet; that would be a separate decision, because the text is attacker-controlled.

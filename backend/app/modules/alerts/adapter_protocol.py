@@ -78,12 +78,14 @@ def get_default_registry() -> AlertAdapterRegistry:
     from app.modules.alerts.adapters.firewall_ids_adapter import NetworkIdsAdapter
     from app.modules.alerts.adapters.generic_siem_adapter import GenericSiemAdapter
     from app.modules.alerts.adapters.linux_auth_adapter import LinuxAuthAdapter
+    from app.modules.alerts.adapters.powershell_adapter import PowerShellEventLogAdapter
     from app.modules.alerts.adapters.sysmon_adapter import SysmonAlertAdapter
     from app.modules.alerts.adapters.windows_security_adapter import WindowsSecurityAdapter
 
     registry = AlertAdapterRegistry()
     registry.register(SysmonAlertAdapter())
     registry.register(WindowsSecurityAdapter())
+    registry.register(PowerShellEventLogAdapter())  # ADR-021: claims only PowerShell 4103, 4104 and 800, which no other adapter reads
     registry.register(LinuxAuthAdapter())
     registry.register(EdrMalwareAdapter())
     registry.register(NetworkIdsAdapter())

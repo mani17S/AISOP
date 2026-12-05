@@ -16,7 +16,7 @@ from collections import Counter
 from typing import Any
 
 _DOMAIN_BY_SOURCE = {
-    "sysmon": "endpoint", "edr_malware": "endpoint", "windows_security": "identity", "linux_auth": "identity",
+    "sysmon": "endpoint", "edr_malware": "endpoint", "powershell": "endpoint", "windows_security": "identity", "linux_auth": "identity",
     "firewall_ids": "network", "cloud_audit": "cloud", "email_phishing": "email",
 }
 _DOMAIN_BY_EVIDENCE_PREFIX = {"identity": "identity", "cloud": "cloud", "network": "network", "email": "email", "forensic": "endpoint", "endpoint": "endpoint"}

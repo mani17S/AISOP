@@ -169,8 +169,23 @@ def _time_assumed_utc(alert: CanonicalAlert, raw: dict[str, Any]) -> bool:
     return True
 
 
+_POWERSHELL_FIELDS = ("ScriptBlockId", "MessageNumber", "MessageTotal", "ExecutionProcessID")
+_POWERSHELL_TEXT = ("ScriptBlockText", "Payload", "Message")
+
+
 def _source_fields(source_type: str, event_data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
-    """The whitelisted typed fields of a Sysmon or Windows Security record, verbatim and bounded. Other sources contribute nothing."""
+    """The whitelisted typed fields of a Sysmon or Windows Security record, verbatim and bounded. Other sources contribute nothing.
+
+    PowerShell (ADR-021): the identifiers verbatim plus a SHA-256 of the script or pipeline text, so two distinct scripts are two
+    records for the contradiction check (ADR-020) while the attacker-controlled text itself never enters these fields.
+    """
+    if source_type == "powershell":
+        out = [(k, str(event_data[k])[:_SOURCE_FIELD_LIMIT]) for k in _POWERSHELL_FIELDS
+               if isinstance(event_data.get(k), (str, int)) and str(event_data[k]).strip()]
+        text = next((event_data[k] for k in _POWERSHELL_TEXT if isinstance(event_data.get(k), str) and event_data[k]), None)
+        if text is not None:
+            out.append(("ScriptTextSha256", hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()))
+        return tuple(out)
     if source_type not in ("sysmon", "windows_security"):
         return ()
     out = []

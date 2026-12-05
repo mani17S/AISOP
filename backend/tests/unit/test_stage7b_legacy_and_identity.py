@@ -44,6 +44,9 @@ LEGACY = {
     "email_phishing": ({"source_type": "email_phishing", "timestamp": "T", "sender": "a@x.test", "recipient": "b@y.test", "subject": "hi",
                         "threat_type": "phish"}, ["timestamp"]),
     "generic_siem": ({"source_type": "generic_siem", "timestamp": "T", "rule_id": "R-1", "rule_name": "x", "title": "alert"}, ["timestamp"]),
+    # ADR-021: flat forwarder export of a PowerShell script-block record; the zoned @timestamp is the event time.
+    "powershell": ({"Channel": "Microsoft-Windows-PowerShell/Operational", "EventID": "4104", "Hostname": "ws-01", "@timestamp": "T",
+                    "ScriptBlockText": "Get-Process", "AccountName": "alice", "Domain": "CORP"}, ["@timestamp"]),
 }
 NATIVE_ID = {"sysmon": "1", "linux_auth": "auth-77", "edr_malware": "det-1", "firewall_ids": "2001", "generic_siem": "R-1"}
 HOST_SCOPED_SESSION = {"sysmon", "windows_security"}

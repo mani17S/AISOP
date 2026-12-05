@@ -410,6 +410,7 @@ class TestAlertRegistry:
             "firewall_ids",
             "generic_siem",
             "linux_auth",
+            "powershell",
             "sysmon",
             "windows_security",
         ]
@@ -630,7 +631,7 @@ class TestAlertApiEndpoints:
             )
             assert resp.status_code == status.HTTP_200_OK
             data = resp.json()
-            assert data["count"] == 8
+            assert data["count"] == 9
             assert "sysmon" in data["adapters"]
             assert "edr_malware" in data["adapters"]
             assert "firewall_ids" in data["adapters"]

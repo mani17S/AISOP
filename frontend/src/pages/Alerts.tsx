@@ -454,6 +454,7 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
             <option value="edr_malware">EDR Malware</option>
             <option value="sysmon">Sysmon</option>
             <option value="windows_security">Windows Security</option>
+            <option value="powershell">PowerShell event log</option>
             <option value="linux_auth">Linux Auth</option>
             <option value="firewall_ids">Firewall / IDS</option>
             <option value="cloud_audit">Cloud Audit</option>
