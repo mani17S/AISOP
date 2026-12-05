@@ -2,6 +2,8 @@
 
 Decision record: `docs/03_System_Design/ADR/ADR-016_Opt_In_Hosted_AI_Provider.md`. Local-first is unchanged and remains the default; this is an opt-in for a demo that holds synthetic data only.
 
+**2026-12-05, owner decision (zero billing):** `render.yaml` now runs the hosted service with `LLM_ENABLED=false` and `LLM_ALLOW_EXTERNAL_PROVIDER=false`. The hosted demo is deterministic only; AI explanations with local models are shown on the laptop deployment. The provider and the measurements below remain valid for anyone who opts in again.
+
 ## What runs where
 
 | Part | Local stack (your laptop) | Hosted demo (Render API, Cloudflare Pages, Render PostgreSQL) |

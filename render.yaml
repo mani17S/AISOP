@@ -22,15 +22,17 @@ services:
         value: "true"
       - key: API_AUTH_ALLOW_LEGACY_KEYS
         value: "false"
-      # Hosted AI for the public demo (ADR-016): Cloudflare Workers AI for the model and for RAG embeddings. External and opt-in: the
-      # prompt, including evidence text, is sent to Cloudflare. Synthetic demo data only. Without the token below the service still
-      # starts and every AI action falls back to the deterministic result.
+      # Zero billing (owner decision 2026-12-05): the hosted service runs with the AI switched OFF. The full deterministic investigation,
+      # verdict, ATT&CK mapping, report and Sigma candidates still work; no model, embedding or external AI call is made, so nothing can
+      # be billed and no case text leaves for an AI provider. Local models are shown on the owner's laptop (Ollama).
+      # To re-enable the opt-in Cloudflare Workers AI demo (ADR-016, synthetic data only), set LLM_ENABLED and
+      # LLM_ALLOW_EXTERNAL_PROVIDER to "true" and enter CLOUDFLARE_AI_API_TOKEN in the dashboard.
       - key: LLM_ENABLED
-        value: "true"
+        value: "false"
       - key: LLM_PROVIDER
         value: cloudflare_workers_ai
       - key: LLM_ALLOW_EXTERNAL_PROVIDER
-        value: "true"
+        value: "false"
       - key: EMBEDDING_PROVIDER
         value: cloudflare_workers_ai
       - key: CLOUDFLARE_ACCOUNT_ID

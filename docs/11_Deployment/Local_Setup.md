@@ -2,6 +2,8 @@
 
 These steps were run and checked on 2026-11-20 on a Windows machine with 13.9 GB of memory.
 
+**One command (2026-12-05), once the steps below have been done the first time:** `pwsh -File D:\AISOP\scripts\deploy_local.ps1 [-Restart]`. It starts the database, Ollama with the local models, the backend (supervised) and the frontend, builds the production frontend, and starts the HTTPS proxy. It then checks that the site and API answer at `https://127.0.0.1:8443/`, that the AI provider is the local model and that every service is bound to loopback. Zero billing: no cloud service or account is involved. Verified 2026-12-05 with all checks OK (local model `qwen2.5:1.5b`).
+
 ## 1. Database
 PostgreSQL 17 with pgvector, from `docker-compose.yml` (host port 5433). Create a database, enable the extension and migrate:
 
