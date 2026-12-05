@@ -15,7 +15,7 @@ What is reported, and what it is not:
 * NOT measured: detection of real attacks, a false-positive rate on benign enterprise traffic (no such corpus), effect on an analyst.
 * Rules whose logsource is not Windows Sysmon in these captures (AWS CloudTrail) cannot be replayed here and are listed as not replayable.
 
-Only Sysmon events 1 (process creation), 13 (registry value set) and 22 (DNS query) are replayed, mapped to the field names the rules use.
+Replayed: Sysmon events 1 (process creation), 13 (registry value set) and 22 (DNS query), and Windows Security event 4688 (process creation, NewProcessName and ParentProcessName mapped to Image and ParentImage), all mapped to the field names the rules use.
 
     .venv\\Scripts\\python.exe backend\\evaluation_tools\\score_detection_rules.py --out D:\\AISOP-Backups\\AISOP_Dev_Logs\\detection_rules_eval.json
 """
@@ -45,7 +45,11 @@ CATEGORY_OF_EVENT = {"1": "process_creation", "13": "registry_set", "22": "dns"}
 
 def event_fields(record: dict[str, Any]) -> tuple[str, dict[str, str]] | None:
     """The flat field map a Sigma rule sees for one Sysmon record, or None when the record is not one of the replayed types."""
-    if "sysmon" not in str(record.get("Channel", "") + record.get("SourceName", "")).lower():
+    marker = str(record.get("Channel", "") + record.get("SourceName", "")).lower()
+    if "security" in marker and str(record.get("EventID", "")) == "4688":
+        fields = {"Image": record.get("NewProcessName"), "ParentImage": record.get("ParentProcessName"), "CommandLine": record.get("CommandLine")}
+        return "process_creation", {k: str(v) for k, v in fields.items() if v not in (None, "")}
+    if "sysmon" not in marker:
         return None
     category = CATEGORY_OF_EVENT.get(str(record.get("EventID", "")))
     if category is None:

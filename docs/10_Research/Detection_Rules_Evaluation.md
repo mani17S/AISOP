@@ -21,7 +21,7 @@ Reproduce: `.venv\Scripts\python.exe backend\evaluation_tools\score_detection_ru
 | Draft candidates (a rule that failed its own tests) | 0 |
 | Distinct validated rules | 4: LSASS dump command, scheduled task, encoded PowerShell, mshta |
 | Abstentions (events, not captures) | 80: `CONTRADICTORY_EVIDENCE` 41, `LOGSOURCE_NOT_CATALOGUED` 26, `NO_TEMPLATE` 13 |
-| Sysmon process-creation events replayed | 926 across the 80 captures |
+| Process-creation events replayed | 926 across the 80 captures (Sysmon 1 only); 2,155 once Windows Security 4688 is included (second run, `detection_rules_eval_20261204_b.json`) |
 | Every rule matched its own source capture | yes (4 of 4) |
 
 Coverage of what the authors documented: of 83 technique labels (28 distinct techniques) in the 80 captures, **38 labels (46%)** sit on one of the 6 techniques that have a template (parent level: T1003, T1047, T1053, T1059, T1218, T1547); 22 of the 28 distinct documented techniques have no template at all.
@@ -43,6 +43,9 @@ Replay, per rule:
 
 ## What this does not show
 No false-positive rate on benign enterprise traffic (there is no such corpus here), no detection of real attacks, nothing about registry or DNS rules (none were generated from these captures), nothing about AWS CloudTrail rules (no CloudTrail data in the captures), and nothing about how the rules help an analyst. Only 926 process-creation events were replayed, because many of these captures record process creation through Windows Security event 4688, which the current rules do not read. The captures were used to develop and to score the ATT&CK mapping table, so they are not a fresh held-out set for that table; the rule templates themselves were written without inspecting these captures.
+
+## Second run: adding Windows Security 4688 (2026-12-05)
+Process creation is also logged as Windows Security event 4688 in several captures. Including it widened the replay from 926 to 2,155 process-creation events. The generated rules did not change (the generator reads the same events as before), so coverage is identical: 6 of 80 captures, 4 distinct rules, 0 drafts. The replay now produces 14 capture matches instead of 13: 6 label-consistent, 8 not documented (one more encoded-PowerShell hit). The conclusion above stands; the wider replay adds one match, not a new pattern.
 
 ## Next measurement
 A benign background corpus (any public, labelled-benign Sysmon or Windows log set) would turn "not documented" into a false-positive rate. Reading Security 4688 would roughly double what can be replayed.
