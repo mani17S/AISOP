@@ -25,6 +25,7 @@ from typing import Any
 from app.core.config import Settings, get_settings
 from app.models.knowledge import KnowledgeEmbedding
 from app.modules.ai.embeddings.embedder import OllamaEmbedder, get_embedder
+from app.modules.ai.knowledge.reranker import WIDE_K, rerank_order
 from app.schemas.knowledge import RetrievalRequest, RetrievalResult
 from loguru import logger
 from sqlalchemy import select
@@ -84,9 +85,12 @@ class KnowledgeRetriever:
             session: Active SQLAlchemy AsyncSession.
 
         Returns:
-            List of RetrievalResult objects sorted by similarity_score descending.
+            Up to top_k RetrievalResult objects in re-ranked order: the best ``max(top_k, WIDE_K)`` chunks by cosine
+            similarity, re-ranked by BM25 fused with the cosine order (reranker.py), then cut to top_k. similarity_score
+            stays the cosine similarity, so min_similarity keeps its meaning.
         """
         top_k = request.top_k or self._default_top_k
+        wide_k = max(top_k, WIDE_K)
         min_similarity = request.min_similarity
 
         # Step 1: Embed query into 768-dim space
@@ -117,7 +121,7 @@ class KnowledgeRetriever:
         if is_postgres:
             results = await self._retrieve_postgres(
                 query_vector=query_vector,
-                top_k=top_k,
+                top_k=wide_k,
                 min_similarity=min_similarity,
                 source_filter=request.source_document_filter,
                 session=session,
@@ -126,12 +130,16 @@ class KnowledgeRetriever:
         else:
             results = await self._retrieve_sqlite_fallback(
                 query_vector=query_vector,
-                top_k=top_k,
+                top_k=wide_k,
                 min_similarity=min_similarity,
                 source_filter=request.source_document_filter,
                 session=session,
                 now_utc=now_utc,
             )
+
+        # Retrieve wide, re-rank sharp, keep the best (deterministic; no model involved).
+        order = rerank_order(request.query, [r.content for r in results], [r.similarity_score for r in results])
+        results = [results[i] for i in order[:top_k]]
 
         logger.info(
             "Knowledge retrieval complete",
