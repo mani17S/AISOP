@@ -53,6 +53,8 @@ def _event_data(data: dict[str, Any]) -> dict[str, Any]:
     event = data.get("Event")
     if isinstance(event, dict) and isinstance(event.get("EventData"), dict):
         return event["EventData"]
+    if isinstance(data.get("EventData"), dict):  # same order as correlation/normalize.py _event_data
+        return data["EventData"]
     return data
 
 

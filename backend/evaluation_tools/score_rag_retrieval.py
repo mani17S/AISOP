@@ -161,7 +161,9 @@ async def _run(out: Path, dataset: Path = DATASET) -> dict:
             })
         for q in data["unanswerable"]:
             top = select(config, *rankings[q["id"]])
-            unans.append({"id": q["id"], "returned": len(top), "top1_similarity": round(max(s for _, s in top), 4),
+            # Production applies min_similarity before re-ranking, so a question is rejected only when NO chunk reaches the
+            # threshold: the deciding figure is the highest cosine overall, the same for both configurations.
+            unans.append({"id": q["id"], "returned": len(top), "top1_similarity": round(rankings[q["id"]][1][0][0], 4),
                           "top1_doc": top[0][0].source_document})
         sec_hits = [p["section_hit5"] for p in per_query if p["section_hit5"] is not None]
         table = threshold_table([(p["best_relevant_similarity"], p["hit5"]) for p in per_query], [u["top1_similarity"] for u in unans],

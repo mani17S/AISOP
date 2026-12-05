@@ -71,6 +71,15 @@ def test_script_text_with_markup_rules_and_length_is_bounded_and_inert():
     assert all("<script>" not in v and "javascript:" not in v for v in fields.values())
 
 
+def test_script_text_nested_in_a_top_level_eventdata_is_found_like_normalisation_finds_it():
+    rec = _ps("4104", text_field="unused")
+    del rec["unused"]
+    rec["EventData"] = {"ScriptBlockText": "Get-Service", "ScriptBlockId": "abc"}
+    obs = [o for o in PowerShellEventLogAdapter().adapt(rec).observables if o.type == "powershell_script"]
+    assert [o.value for o in obs] == ["Get-Service"]
+    assert "ScriptTextSha256" in dict(normalize_records([rec]).events[0].source_fields)
+
+
 def test_two_distinct_scripts_in_one_millisecond_are_two_records_for_the_contradiction_check():
     a, b = normalize_records([_ps("4103", text="Start-Sleep 5"), _ps("4103", text="Get-ChildItem C:\\")]).events
     assert a.timestamp == b.timestamp and dict(a.source_fields) != dict(b.source_fields)

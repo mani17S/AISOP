@@ -54,7 +54,7 @@ The proposal estimated about 99.7%; it counted all PowerShell events, while opti
 
 **Independent review (2026-12-05, read-only agent):** the case-path vantage defect above (fixed). Confirmed clean: script text never reaches process, command line, entities, ATT&CK rules or the rule generator, is bounded in the observable, and the frontend renders it as text. Minor items, not changed:
 - vantage is coarse: a Sysmon record that falls back to the collector name, or a short versus fully qualified host name, gives two vantages for one machine; two hosts that both lack a name share one (this direction only lowers verdicts);
-- for a flat record that nests its fields in `EventData`, the adapter finds no script text (no observable) while normalisation still hashes it for the contradiction check: inconsistent but safe;
+- (fixed 2026-12-05) for a flat record that nests its fields in `EventData`, the adapter found no script text while normalisation hashed it; the adapter now reads `EventData` in the same order as normalisation;
 - a record whose `EventData` contains `ProcessGuid` or `UtcTime` is claimed by the Sysmon adapter first (contrived);
 - host names are not length-bounded in the description (same as other adapters).
 
