@@ -14,6 +14,7 @@ from typing import Any
 
 from app.models.case import CaseEvidenceModel
 from app.models.evidence import NormalizedEventModel, RawEvidence
+from app.modules.correlation.triage_priority import triage_priority
 from app.schemas.alert import (
     AlertCategory,
     AlertObservable,
@@ -68,6 +69,18 @@ class AlertQueryService:
 
         return norm_start, norm_end
 
+    @staticmethod
+    def _triage(event: NormalizedEventModel, severity: str, indicators: Any) -> dict[str, Any]:
+        """ADR-024: triage priority computed at read time from the preserved raw record. Never stored; the severity shown is unchanged."""
+        raw = event.raw_evidence
+        return triage_priority(
+            raw.raw_payload if raw is not None else None,
+            raw.sha256_hash if raw is not None else None,
+            event.id,
+            str(severity),
+            indicators,
+        )
+
     async def list_alerts(
         self,
         session: AsyncSession,
@@ -81,6 +94,7 @@ class AlertQueryService:
         start_time: datetime | None = None,
         end_time: datetime | None = None,
         search: str | None = None,
+        indicators: Any = None,
     ) -> PaginatedResponse[AlertSummaryItem]:
         """
         Deterministic, paginated query for security alerts with multi-dimensional filtering.
@@ -283,6 +297,7 @@ class AlertQueryService:
                     top_observables=obs_list[:5],  # Cap top 5 for listing
                     has_case=len(associated) > 0,
                     case_count=len(associated),
+                    triage_priority=self._triage(e, sev, indicators),
                 )
             )
 
@@ -300,6 +315,7 @@ class AlertQueryService:
         self,
         session: AsyncSession,
         alert_id: uuid.UUID,
+        indicators: Any = None,
     ) -> AlertDetailResponse | None:
         """
         Retrieve complete canonical alert detail for triage inspection.
@@ -432,5 +448,6 @@ class AlertQueryService:
             custom_fields=p.get("custom_fields", {}),
             associated_case_ids=associated_case_ids,
             has_case=len(associated_case_ids) > 0,
+            triage_priority=self._triage(event, sev, indicators),
         )
 

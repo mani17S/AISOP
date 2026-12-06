@@ -20,7 +20,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { Alerts } from '../src/pages/Alerts';
 import { AuthProvider } from '../src/contexts/AuthContext';
-import { AlertSummaryItem, AlertDetailResponse } from '../src/types';
+import { AlertSummaryItem, AlertDetailResponse, TriagePriority } from '../src/types';
+import { TriagePriorityBadge, TriagePrioritySection } from '../src/components/TriagePriority';
 
 // Helper to wrap components with AuthProvider for role context
 const renderWithAuth = (component: React.ReactElement): string => {
@@ -257,5 +258,47 @@ describe('AISOP Phase 4A: Alerts Page & Component Verification', () => {
   it('verifies triage lifecycle status remains "new" and is not mutated without case', () => {
     assert.strictEqual(mockAlertSummary.status, 'new', 'Alert triage status must be "new"');
     assert.strictEqual(mockAlertDetail.status, 'new', 'Alert detail triage status must be "new"');
+  });
+});
+
+describe('ADR-024: triage priority before investigation', () => {
+  const tp: TriagePriority = {
+    priority_version: 'triage-v1', label: 'Triage priority (before investigation)', scope: 'single_alert_before_investigation',
+    score: 42, max_score: 70, band: 'P3', ti_band_cap_applied: false,
+    factors: [
+      { factor: 'upstream_severity', contribution: 30, source: 'upstream', detail: 'Severity reported by the source: high' },
+      { factor: 'attack_tactic', contribution: 12, source: 'attack_rules', detail: 'Highest-weighted tactic from evidence-backed rules on this alert alone: defense-evasion <script>alert(1)</script>' },
+      { factor: 'sufficiency_verdict', contribution: 0, source: 'unknown_before_investigation', detail: 'Unknown before investigation: the evidence sufficiency verdict needs an investigation' },
+    ],
+    not_used: ['analyst_statements', 'ai_output', 'source_asserted_attack_labels'],
+    statement: 'Triage priority orders the alert queue before any investigation.',
+  };
+
+  it('renders band and score compactly with a text name, not colour alone', () => {
+    const html = renderToStaticMarkup(<TriagePriorityBadge p={tp} />);
+    assert.ok(html.includes('>P3<'));
+    assert.ok(html.includes('42/70'));
+    assert.ok(html.includes('Triage priority before investigation: P3, score 42 of 70'));
+    assert.ok(renderToStaticMarkup(<TriagePriorityBadge p={undefined} />).includes('Triage priority not available'));
+  });
+
+  it('lists the factors with contributions in an expandable why, escaped, and keeps unknown factors visible', () => {
+    const html = renderToStaticMarkup(<TriagePrioritySection p={tp} />);
+    assert.ok(html.includes('Triage priority (before investigation)'));
+    assert.ok(html.includes('<details') && html.includes('Why this triage priority?'));
+    assert.ok(html.includes('Severity reported by the source: +30.'));
+    assert.ok(html.includes('+12.'));
+    assert.ok(html.includes('Unknown before investigation'));
+    assert.ok(html.includes('triage-v1'));
+    assert.ok(!html.includes('<script>'), 'detail text must be escaped');
+    assert.ok(!html.includes('—'), 'no em dash');
+    const capped = renderToStaticMarkup(<TriagePrioritySection p={{ ...tp, ti_band_cap_applied: true }} />);
+    assert.ok(capped.includes('may not change the band on its own'));
+  });
+
+  it('is an additive optional field: alerts without it still type-check and render', () => {
+    const legacy: AlertSummaryItem = { ...mockAlertSummary };
+    assert.strictEqual(legacy.triage_priority, undefined);
+    assert.strictEqual(mockAlertSummary.severity, 'high', 'severity is not changed by triage priority');
   });
 });

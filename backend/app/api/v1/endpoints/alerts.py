@@ -8,11 +8,13 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from app.api.dependencies import get_threat_intel_engine
 from app.core.auth import AuthenticatedClient, verify_api_key
 from app.core.errors import CodedHTTPException, QUERY_PARAMETER_INVALID, ApiError, safe_exception_text
 from app.core.rbac import can_access_global_event_triage, can_ingest_telemetry
 from app.db.session import get_db_session
 from app.modules.alerts.adapter_protocol import get_default_registry
+from app.modules.evidence_domains.ti import LocalFeedIndicatorProvider
 from app.schemas.alert_ingest import AlertIngestRequest, AlertIngestResponse
 from app.schemas.alert_query import AlertDetailResponse, AlertSummaryItem
 from app.schemas.query import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse
@@ -155,6 +157,7 @@ async def list_alerts(
     ),
     client: AuthenticatedClient = Depends(verify_api_key),
     session: Any = Depends(get_db_session),
+    ti_engine: Any = Depends(get_threat_intel_engine),
 ) -> PaginatedResponse[AlertSummaryItem]:
     """
     Retrieve paginated security alerts with multi-dimensional filtering for SOC triage.
@@ -188,6 +191,7 @@ async def list_alerts(
             start_time=start_time,
             end_time=end_time,
             search=search,
+            indicators=LocalFeedIndicatorProvider.from_engine(ti_engine),  # offline local feeds only: TI context, never evidence
         )
     except ValueError as exc:
         raise ApiError(status.HTTP_400_BAD_REQUEST, QUERY_PARAMETER_INVALID, safe_exception_text(exc, "A query parameter is invalid."))
@@ -202,6 +206,7 @@ async def get_alert(
     alert_id: uuid.UUID = Path(..., description="Alert UUID (NormalizedEvent UUID)"),
     client: AuthenticatedClient = Depends(verify_api_key),
     session: Any = Depends(get_db_session),
+    ti_engine: Any = Depends(get_threat_intel_engine),
 ) -> AlertDetailResponse:
     """
     Retrieve complete canonical alert detail for triage modal inspection prior to case creation.
@@ -223,7 +228,9 @@ async def get_alert(
         )
 
     service = AlertQueryService()
-    detail = await service.get_alert_detail(session=session, alert_id=alert_id)
+    detail = await service.get_alert_detail(
+        session=session, alert_id=alert_id, indicators=LocalFeedIndicatorProvider.from_engine(ti_engine)
+    )
     if detail is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -2777,10 +2777,10 @@ body {
   }
 }
 
-/* The alerts ledger has 920px of fixed columns plus a flexible alert column; below about 1320px it scrolls inside its container. */
-@media (max-width: 1319px) {
+/* The alerts ledger has 1016px of fixed columns (96px added for triage priority, ADR-024) plus a flexible alert column; below about 1416px it scrolls inside its container. */
+@media (max-width: 1415px) {
   .alerts-table {
-    min-width: 1220px;
+    min-width: 1316px;
   }
 }
 

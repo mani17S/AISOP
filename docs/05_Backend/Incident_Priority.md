@@ -36,3 +36,15 @@ Variations on the same synthetic data:
 - `03_contradictory_evidence`: verdict LIMITED, so 80 P1; the contradiction is listed as a factor with 0 points and must be reviewed.
 - `06_uncorroborated_single_alert` (one medium SIEM alert): 18 + 10 = 28, P3.
 - TI added to an incident that would score 70 (P2): score 75, band stays P2 and `ti_band_cap_applied` is true.
+
+## Triage priority (before investigation)
+Decision: [ADR-024](../03_System_Design/ADR/ADR-024_Triage_Priority_for_Queue_Alerts.md). Code: `backend/app/modules/correlation/triage_priority.py` (`triage-v1`).
+
+A separate, clearly labelled score for single alerts in the alert queue, before any investigation. It is not the incident priority above.
+
+- Inputs from the one alert record only: the source's severity (same points), the highest tactic of the evidence-backed rules that fire on this record alone (same points; source-asserted ATT&CK labels are not scored), and an offline local-feed TI match on the alert's entities (5 points, never moves the band).
+- Sufficiency verdict, independent sources and contradictions are listed as "unknown before investigation" with 0 points. Maximum 70, so P1 is reserved for investigated incidents.
+- Computed at read time and returned as `triage_priority` on `GET /api/v1/alerts` and `GET /api/v1/alerts/{id}`. Never stored, never evidence; severity, status and ATT&CK labels are unchanged; no alert is hidden, closed or re-ordered.
+- UI: a "Triage priority" column in the alert queue (band and score) and a "Triage priority (before investigation)" section in the alert detail with a "Why this triage priority?" list.
+
+Example: the synthetic Sysmon sample `datasets/samples/alerts/windows_sysmon_alert.json` (encoded, hidden-window PowerShell), reported as high: severity 30 + defense-evasion 12 (rules MAP-T1027, MAP-T1059.001, MAP-T1564.003) = 42, P3. The source's own T1059.001 label is not scored.

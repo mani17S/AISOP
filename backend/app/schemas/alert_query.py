@@ -72,6 +72,11 @@ class AlertSummaryItem(BaseModel):
         default=0,
         description="Number of cases associated with this alert",
     )
+    triage_priority: dict[str, Any] | None = Field(
+        default=None,
+        description="ADR-024: triage priority before investigation (triage-v1), computed at read time from this alert alone. "
+        "Not the incident priority, not a verdict, never stored; does not change severity",
+    )
 
 
 class AlertDetailResponse(BaseModel):
@@ -132,5 +137,10 @@ class AlertDetailResponse(BaseModel):
     has_case: bool = Field(
         default=False,
         description="Whether alert is associated with at least one case",
+    )
+    triage_priority: dict[str, Any] | None = Field(
+        default=None,
+        description="ADR-024: triage priority before investigation (triage-v1), computed at read time from this alert alone. "
+        "Not the incident priority, not a verdict, never stored; does not change severity",
     )
 

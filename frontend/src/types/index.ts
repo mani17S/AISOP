@@ -388,6 +388,8 @@ export interface AlertSummaryItem {
   top_observables: AlertObservable[];
   has_case: boolean;
   case_count: number;
+  /** ADR-024: absent from older backends. */
+  triage_priority?: TriagePriority | null;
 }
 
 export interface AlertDetailResponse {
@@ -418,6 +420,8 @@ export interface AlertDetailResponse {
   custom_fields: Record<string, any>;
   associated_case_ids: string[];
   has_case: boolean;
+  /** ADR-024: absent from older backends. */
+  triage_priority?: TriagePriority | null;
 }
 
 export interface AlertAdapterInfo {
@@ -707,6 +711,12 @@ export interface PriorityFactor {
 export interface IncidentPriority {
   priority_version: string; score: number; band: 'P1' | 'P2' | 'P3' | 'P4'; ti_band_cap_applied: boolean;
   factors: PriorityFactor[]; contradictions_disclosed: number; not_used: string[]; statement: string;
+}
+
+/** ADR-024: triage priority of one queue alert before investigation (triage-v1). Not the incident priority, not a verdict, never stored. */
+export interface TriagePriority {
+  priority_version: string; label: string; scope: string; score: number; max_score: number; band: 'P1' | 'P2' | 'P3' | 'P4';
+  ti_band_cap_applied: boolean; factors: PriorityFactor[]; not_used: string[]; statement: string;
 }
 
 export interface MultiSourceIncident {

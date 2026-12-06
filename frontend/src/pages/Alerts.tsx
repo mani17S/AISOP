@@ -31,6 +31,7 @@ import { SetupNotice, isAuthMessage } from '../components/SetupNotice';
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeZone } from '../contexts/TimeZoneContext';
 import { TimePair } from '../components/TimePair';
+import { TriagePriorityBadge, TriagePrioritySection } from '../components/TriagePriority';
 import { describeIngestionLag, formatInstant } from '../utils/time';
 
 interface AlertsProps {
@@ -548,6 +549,7 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
             <thead>
               <tr>
                 <th style={{ width: '112px' }}>Severity</th>
+                <th style={{ width: '96px' }} title="Computed from this alert alone, before investigation">Triage priority</th>
                 <th>Alert and source ID</th>
                 <th style={{ width: '176px' }}>Category and adapter</th>
                 <th style={{ width: '96px' }}>MITRE ATT&CK</th>
@@ -564,6 +566,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                     <span className={`badge ${getSeverityBadgeClass(alert.severity)}`}>
                       {alert.severity}
                     </span>
+                  </td>
+                  <td data-label="Triage priority">
+                    <TriagePriorityBadge p={alert.triage_priority} />
                   </td>
                   <td data-label="Alert">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -793,6 +798,12 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                         </p>
                       </div>
                     )}
+                  </div>
+
+                  {/* ADR-024: triage priority before investigation, next to (never replacing) the source severity */}
+                  <div className="detail-section">
+                    <div className="detail-section-title">Triage priority (before investigation)</div>
+                    <TriagePrioritySection p={alertDetail.triage_priority} />
                   </div>
 
                   {/* MITRE ATT&CK Mapping */}
