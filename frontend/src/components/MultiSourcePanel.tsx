@@ -22,7 +22,7 @@ import { api } from '../services/api';
 import { ApiError } from '../services/errors';
 import { VerificationNote, LEGACY_GROUNDING_EXPLANATION } from './VerificationNote';
 import { ClassGlyph } from './EvidenceClassMark';
-import { MultiSourceClaim, MultiSourceIncident, MultiSourceInvestigation, MultiSourceRationale, MultiSourceReview, MultiSourceSufficiency } from '../types';
+import { IncidentPriority, MultiSourceClaim, MultiSourceIncident, MultiSourceInvestigation, MultiSourceRationale, MultiSourceReview, MultiSourceSufficiency } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { explainRecordCode, whatWouldRaiseVerdict } from '../utils/explain';
 import { runWithDeadline } from '../utils/deadline';
@@ -425,6 +425,56 @@ export const AiResultSection: React.FC<{ data: MultiSourceInvestigation }> = ({ 
   </section>
 );
 
+const PRIORITY_FACTOR_LABEL: Record<string, string> = {
+  upstream_severity: 'Severity reported by the sources',
+  sufficiency_verdict: 'Evidence sufficiency verdict',
+  attack_tactic: 'ATT&CK tactic (evidence-backed rules)',
+  independent_sources: 'Independent source types',
+  threat_intel: 'Threat-intelligence context (not evidence)',
+  asset_criticality: 'Asset criticality',
+  contradictions: 'Contradictions',
+};
+
+/**
+ * ADR-022: AISOP's deterministic triage priority, shown next to the upstream severity (never replacing it), with an expandable
+ * list of the scored factors. It orders work; it is not a verdict and changes nothing else. Incidents are not re-sorted by it.
+ */
+export const PrioritySection: React.FC<{ p?: IncidentPriority | null }> = ({ p }) => {
+  if (!p) {
+    return (
+      <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px' }}>
+        AISOP priority: not computed for this run (it was stored before the priority feature). Run the investigation again to compute it.
+      </p>
+    );
+  }
+  return (
+    <div role="group" style={{ margin: '0 0 8px' }} aria-label="AISOP priority">
+      <span>AISOP priority: </span>
+      <span className="font-mono" style={{ border: '1px solid var(--border-color)', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>
+        {p.band}
+      </span>{' '}
+      <span>score {p.score} of 100</span>
+      <details style={{ marginTop: '4px' }}>
+        <summary style={{ cursor: 'pointer' }}>Why this priority?</summary>
+        <ol style={{ margin: '6px 0 0 18px' }}>
+          {p.factors.map((f) => (
+            <li key={f.factor}>
+              {PRIORITY_FACTOR_LABEL[f.factor] ?? f.factor}: +{f.contribution}. {f.detail}{' '}
+              <span className="font-mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>({f.source})</span>
+            </li>
+          ))}
+        </ol>
+        {p.ti_band_cap_applied && (
+          <p style={{ margin: '6px 0 0' }}>Threat-intelligence context raised the score, but it may not lift the band to P1 on its own, so the band stays P2.</p>
+        )}
+        <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+          {p.statement} Analyst statements and AI output are not used. Rule version <span className="font-mono">{p.priority_version}</span>.
+        </p>
+      </details>
+    </div>
+  );
+};
+
 export const IncidentView: React.FC<{ inc: MultiSourceIncident; index: number }> = ({ inc, index }) => (
   <section style={{ marginBottom: '28px' }} aria-label={`Incident ${index + 1}`}>
     <h3 style={{ marginBottom: '8px' }}>
@@ -443,6 +493,7 @@ export const IncidentView: React.FC<{ inc: MultiSourceIncident; index: number }>
         : 'No detection rule matched. The evidence verdict below, not this label, is the conclusion.'}
     </div>
 
+    <PrioritySection p={inc.priority} />
     <VerdictBanner s={inc.sufficiency} />
     {inc.contradictions && inc.contradictions.length > 0 && <ContradictionSection items={inc.contradictions} />}
 
@@ -651,7 +702,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
       ]);
       const [timeline, correlation, attack, sufficiency, report] = await Promise.all([
         api.getMultiSourceSection<{ incidents: { incident_id: string; timeline: MultiSourceIncident['timeline'] }[] }>(caseId, 'timeline'),
-        api.getMultiSourceSection<{ incidents: { incident_id: string; links: MultiSourceIncident['links']; weak_link_count: number; hosts: string[]; users: string[]; stages: string[]; escalated: boolean; severity: string; link_counts: Record<string, number>; weakly_related: string[] }[] }>(caseId, 'correlation'),
+        api.getMultiSourceSection<{ incidents: { incident_id: string; links: MultiSourceIncident['links']; weak_link_count: number; hosts: string[]; users: string[]; stages: string[]; escalated: boolean; severity: string; link_counts: Record<string, number>; weakly_related: string[]; priority?: IncidentPriority | null }[] }>(caseId, 'correlation'),
         api.getMultiSourceSection<{ incidents: { incident_id: string; mitre: MultiSourceIncident['mitre']; asserted_only: string[] }[] }>(caseId, 'attack'),
         api.getMultiSourceSection<{ incidents: { incident_id: string; sufficiency: MultiSourceSufficiency; llm_status: string; contradictions?: ContradictionView[] }[] }>(caseId, 'sufficiency'),
         api.getMultiSourceSection<{ batch_report_markdown: string | null; incidents: { incident_id: string; llm: MultiSourceIncident['llm']; report_markdown: string }[] }>(caseId, 'report'),
@@ -664,7 +715,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         const r = report.incidents.find((x) => x.incident_id === c.incident_id);
         const base = st.incidents.find((x) => x.incident_id === c.incident_id);
         return {
-          incident_id: c.incident_id, severity: c.severity, event_count: base?.event_count ?? (t?.timeline.length ?? 0),
+          incident_id: c.incident_id, severity: c.severity, priority: c.priority ?? null, event_count: base?.event_count ?? (t?.timeline.length ?? 0),
           first_seen: t?.timeline[0]?.timestamp ?? null, last_seen: t?.timeline[t.timeline.length - 1]?.timestamp ?? null,
           hosts: c.hosts, users: c.users, stages: c.stages, escalated: c.escalated, link_counts: c.link_counts,
           weakly_related: c.weakly_related, context_sha256: '', sufficiency: s!.sufficiency, timeline: t?.timeline ?? [],

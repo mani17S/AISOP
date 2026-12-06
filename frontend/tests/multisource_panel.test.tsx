@@ -16,12 +16,12 @@ import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
 import { DetectionRules, RuleReview } from '../src/components/DetectionRules';
-import { AiExplanationStep, AiResultSection, AiRunStatus, aiStatusLabel, fallbackExplanation,ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
+import { AiExplanationStep, AiResultSection, AiRunStatus, aiStatusLabel, fallbackExplanation,ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, PrioritySection, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { EvidenceIntegrity } from '../src/components/EvidenceIntegrity';
 import { AwaitingReview } from '../src/components/AwaitingReview';
-import { ClaimVerification, ClaimVerificationOutcome, MultiSourceClaim, MultiSourceInvestigation, MultiSourceRationale, MultiSourceSufficiency } from '../src/types';
+import { ClaimVerification, ClaimVerificationOutcome, IncidentPriority, MultiSourceClaim, MultiSourceInvestigation, MultiSourceRationale, MultiSourceSufficiency } from '../src/types';
 
 const suff = (verdict: 'sufficient' | 'limited' | 'insufficient', codes: string[] = []): MultiSourceSufficiency => ({
   verdict,
@@ -729,5 +729,42 @@ describe('Awaiting your decision', () => {
 
   it('says so when nothing waits', () => {
     assert.ok(renderToStaticMarkup(<AwaitingReview initialItems={[]} />).includes('Nothing waits for your decision'));
+  });
+});
+
+describe('AISOP incident priority (ADR-022)', () => {
+  const prio: IncidentPriority = {
+    priority_version: 'prio-v1', score: 90, band: 'P1', ti_band_cap_applied: false, contradictions_disclosed: 0,
+    not_used: ['analyst_statements', 'ai_output'],
+    statement: 'Priority orders the triage queue. It is not a verdict and not proof of an attack.',
+    factors: [
+      { factor: 'upstream_severity', contribution: 40, source: 'upstream', detail: 'Highest severity reported by the sources: critical' },
+      { factor: 'sufficiency_verdict', contribution: 20, source: 'sufficiency_gate', detail: 'Evidence sufficiency verdict: sufficient (read only, not changed)' },
+      { factor: 'threat_intel', contribution: 0, source: 'threat_intel_context', detail: '<img src=x onerror=alert(1)>' },
+    ],
+  };
+
+  it('shows band and score next to the upstream severity, with an expandable why list in the given order', () => {
+    const d = data('sufficient');
+    const html = render(<MultiSourceResultView data={{ ...d, incidents: [{ ...d.incidents[0], priority: prio }] }} />);
+    assert.ok(html.includes('Severity reported by the sources') && html.includes('AISOP priority'));
+    assert.ok(html.includes('>P1<') && html.includes('score 90 of 100'));
+    assert.ok(html.includes('<details') && html.includes('Why this priority?'));
+    const i = html.indexOf('Highest severity reported'), j = html.indexOf('Evidence sufficiency verdict: sufficient');
+    assert.ok(i > 0 && j > i, 'factors keep the backend order');
+    assert.ok(html.includes('It is not a verdict') && html.includes('Analyst statements and AI output are not used'));
+    assert.ok(html.includes('Threat-intelligence context (not evidence)'));
+    assert.ok(!html.includes('<img src=x') && html.includes('&lt;img'), 'factor text is escaped');
+  });
+
+  it('discloses the TI band cap and says plainly when a stored run has no priority', () => {
+    assert.ok(renderToStaticMarkup(<PrioritySection p={{ ...prio, band: 'P2', ti_band_cap_applied: true }} />).includes('may not lift the band to P1'));
+    const none = renderToStaticMarkup(<PrioritySection p={undefined} />);
+    assert.ok(none.includes('not computed for this run') && !none.includes('score'));
+  });
+
+  it('uses no em dash and no emoji', () => {
+    const html = renderToStaticMarkup(<PrioritySection p={prio} />) + renderToStaticMarkup(<PrioritySection p={null} />);
+    assert.ok(!html.includes('—') &&!/\p{Extended_Pictographic}/u.test(html));
   });
 });

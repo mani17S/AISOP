@@ -699,9 +699,21 @@ export interface MultiSourceLlm {
   violations: string[];
 }
 
+/** ADR-022: one scored factor of the deterministic incident priority, with where its points came from. */
+export interface PriorityFactor {
+  factor: string; contribution: number; source: string; detail: string;
+}
+/** ADR-022: AISOP's own triage priority, computed next to (never replacing) the upstream severity. Not a verdict. */
+export interface IncidentPriority {
+  priority_version: string; score: number; band: 'P1' | 'P2' | 'P3' | 'P4'; ti_band_cap_applied: boolean;
+  factors: PriorityFactor[]; contradictions_disclosed: number; not_used: string[]; statement: string;
+}
+
 export interface MultiSourceIncident {
   incident_id: string;
   severity: string;
+  /** Absent on investigations stored before ADR-022. */
+  priority?: IncidentPriority | null;
   event_count: number;
   first_seen: string | null;
   last_seen: string | null;

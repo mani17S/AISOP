@@ -70,6 +70,7 @@ from app.modules.evidence_domains.domain_attack import DOMAIN_MAPPING_VERSION
 from app.schemas.multisource import MultiSourceSection
 from app.modules.correlation.management_view import management_view
 from app.modules.correlation.report import non_weak_links
+from app.modules.correlation.priority import incident_priority
 from app.schemas.sufficiency import SUFFICIENCY_RULE_VERSION, SufficiencyVerdict
 
 svc_logger = logger.bind(component="multisource_investigation_service")
@@ -699,7 +700,7 @@ class MultiSourceInvestigationService:
                 "evidence_fingerprint": payload.get("evidence_fingerprint"), "counts": payload.get("counts"),
                 "sources": payload.get("sources"), "ledger": payload.get("ledger"),
                 "incidents": [{k: i[k] for k in ("incident_id", "severity", "event_count", "llm_status")}
-                              | {"verdict": i["sufficiency"]["verdict"]} for i in inc],
+                              | {"verdict": i["sufficiency"]["verdict"], "priority": i.get("priority")} for i in inc],
                 "batch_sufficiency": payload.get("batch_sufficiency"), "rejected": payload.get("rejected"),
                 "truncation": payload.get("truncation"),
             }
@@ -710,7 +711,8 @@ class MultiSourceInvestigationService:
                 **head, "sources": payload.get("sources"), "contradictions": payload.get("contradictions"),
                 "rejected": payload.get("rejected"), "counts": payload.get("counts"),
                 "incidents": [{k: i[k] for k in ("incident_id", "severity", "hosts", "users", "stages", "escalated",
-                                                  "link_counts", "weakly_related", "links", "weak_link_count")} for i in inc],
+                                                  "link_counts", "weakly_related", "links", "weak_link_count")}
+                              | {"priority": i.get("priority")} for i in inc],
             }
         if section == MultiSourceSection.ATTACK:
             return {**head, "mapping_version": payload.get("mapping_version"),
@@ -771,7 +773,7 @@ class MultiSourceInvestigationService:
             "resolution_hint": c.resolution_hint, "resolution_text": HINT_TEXT.get(c.resolution_hint, ""),
         }
 
-    def _incident_view(self, result: WorkflowResult, a: IncidentAnalysis) -> dict[str, Any]:
+    def _incident_view(self, result: WorkflowResult, a: IncidentAnalysis, events_by_key: Optional[dict[Any, Any]] = None) -> dict[str, Any]:
         inc = a.incident
         members = {*inc.core_clusters, *inc.weak_context_clusters}
         links = sorted(
@@ -796,6 +798,8 @@ class MultiSourceInvestigationService:
         return {
             "incident_id": str(inc.incident_id),
             "severity": inc.severity,
+            # ADR-022: AISOP's own deterministic triage priority, alongside (never replacing) the upstream severity. Additive field.
+            "priority": incident_priority(a, result.correlation, events_by_key),
             "event_count": len(a.events),
             "first_seen": _iso(inc.first_seen), "last_seen": _iso(inc.last_seen),
             "hosts": list(inc.hosts), "users": list(inc.users), "stages": list(inc.stages), "escalated": inc.escalated,
@@ -841,6 +845,7 @@ class MultiSourceInvestigationService:
             s["raws"].add(e.raw_sha256)
         summary = result.summary()
         batch = result.batch_assessment
+        events_by_key = {e.event_key: e for e in result.correlation.events}
         payload: dict[str, Any] = {
             "schema": PAYLOAD_SCHEMA,
             "status": "completed",
@@ -869,7 +874,7 @@ class MultiSourceInvestigationService:
             },
             "batch_sufficiency": self._sufficiency_view(batch, result.batch_trace, "not_requested") if batch is not None else None,
             "batch_report_markdown": result.batch_markdown[:MAX_REPORT_CHARS] if result.batch_markdown else None,
-            "incidents": [self._incident_view(result, a) for a in result.incidents[:MAX_STORED_INCIDENTS]],
+            "incidents": [self._incident_view(result, a, events_by_key) for a in result.incidents[:MAX_STORED_INCIDENTS]],
             **self._domain_payload(result),
             "ledger": {"head": result.ledger_head, "verified": result.ledger_ok,
                        "steps": [{"seq": e["seq"], "step": e["step"], "entry_hash": e["entry_hash"]} for e in result.ledger]},

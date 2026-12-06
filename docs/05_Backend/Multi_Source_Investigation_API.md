@@ -57,3 +57,6 @@ Synchronous execution (no progress state); result size caps: report 60,000 chara
 * **Concurrency:** concurrent identical requests for one case are serialised; later ones return the stored result (200, `reused: true`).
 * **Run identity and review:** the POST body and the `status` and `report` sections carry `investigation_id` (the stored run). `POST .../investigations/multisource/review` (case lead only) takes `decision`, `evidence_fingerprint`, `investigation_id` and an optional `note`; it returns 409 when that id is not the latest stored run (a `force` run keeps the fingerprint but has a new id) or the evidence changed, and 422 without the id.
 * **Activity feed:** `GET /cases/{id}/activity` returns, for action `case_multisource_investigation`, `details = {summary_only: true, schema, evidence_fingerprint, use_llm, counts, verdicts[], ledger_head, ledger_verified}`; use the section endpoints for the full document.
+
+## Incident priority (2026-12-06)
+Each incident carries an additive `priority` object (ADR-022, `prio-v1`): `score` (0-100), `band` (P1-P4), `ti_band_cap_applied` and an ordered `factors` list with each contribution and its source. It is `null` for investigations stored before this change until they are rerun with `force`. Priority never changes the verdict, the ATT&CK mapping or any gate; see `docs/05_Backend/Incident_Priority.md`.

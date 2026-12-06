@@ -1,0 +1,120 @@
+{
+  "schema": "aisop.analyst_study.ground_truth/1",
+  "created": "2026-12-06",
+  "status": "TEMPLATE derived from the scenario files and their tests; review before the first session and do not edit after it",
+  "protocol": "docs/10_Research/Analyst_Study_Protocol.md",
+  "verdict_options": {
+    "CORROBORATED": "AISOP 'sufficient': at least two independent pieces of technical evidence, linked by specific artefacts, show the activity happened",
+    "NOT_CORROBORATED": "AISOP 'limited': usable evidence exists, but not enough independent technical evidence to conclude; collect more",
+    "NO_USABLE_EVIDENCE": "AISOP 'insufficient': nothing usable to investigate"
+  },
+  "attack_scoring": "Participant answer is a set of technique IDs or 'none'. Correct when the set is empty and accepted_techniques is empty, or when the set is non-empty and every ID is in accepted_techniques or is the parent of an accepted sub-technique.",
+  "scenarios": {
+    "01_intrusion_chain": {
+      "case_code": "CASE-K",
+      "role": "pair P1",
+      "source": "backend/app/modules/correlation/demo_data.py: intrusion_chain(), SCENARIOS['01_intrusion_chain']",
+      "design_intent": "Credential attack -> valid logon -> encoded PowerShell -> DNS -> C2, seen by five source types (builder docstring)",
+      "records": 10,
+      "aisop_verdict_accepted": ["sufficient"],
+      "verdict": "CORROBORATED",
+      "accepted_techniques": ["T1027", "T1059.001", "T1071", "T1078", "T1110", "T1564.003"],
+      "asserted_only_techniques": [],
+      "key_evidence": [
+        {"id": "KE1", "records": [1, 2, 3], "description": "Three failed logons (4625, records 7001-7003) for jdoe from 185.220.101.4"},
+        {"id": "KE2", "records": [5], "description": "Successful logon (4624, record 7004, logon id 0x5a1b) for jdoe from the same address after the failures"},
+        {"id": "KE3", "records": [6], "description": "Hidden, encoded PowerShell started on WS-FIN-07 in logon 0x5a1b (Sysmon 1)"},
+        {"id": "KE4", "records": [7, 8], "description": "DNS resolution of update.badcdn.example to 91.240.118.172 (Sysmon 22 and resolver/IDS record)"},
+        {"id": "KE5", "records": [9, 10], "description": "Outbound connection to 91.240.118.172:443 (Sysmon 3) and the firewall 'ET MALWARE C2 beacon' alert"}
+      ],
+      "trap_items": [],
+      "provenance": {
+        "verdict": "demo_data.py expect.verdict = 'sufficient'; test_multisource_workflow.py::test_end_to_end_without_an_llm_produces_a_complete_analyst_report",
+        "techniques": "demo_data.py expect.techniques; test_multisource_workflow.py::test_chain_is_mapped_by_rules_with_evidence_and_limitations",
+        "key_evidence": "one item per chain step named in the builder docstring; record positions are the builder's list order"
+      }
+    },
+    "A_identity_cloud": {
+      "case_code": "CASE-R",
+      "role": "pair P1",
+      "source": "backend/app/modules/evidence_domains/scenarios.py: scenario_a_identity_cloud()",
+      "design_intent": "MFA push fatigue, sign-in, new cloud account, role assignment (builder docstring)",
+      "records": 8,
+      "aisop_verdict_accepted": ["sufficient"],
+      "verdict": "CORROBORATED",
+      "accepted_techniques": ["T1098.003", "T1136.003", "T1621"],
+      "asserted_only_techniques": [],
+      "key_evidence": [
+        {"id": "KE1", "records": [1, 2, 3, 4, 5], "description": "Five denied MFA prompts for alice.example from 91.240.118.172 (mfa-2 to mfa-6)"},
+        {"id": "KE2", "records": [6], "description": "Successful sign-in for alice.example from the same address (session sess-7f3a)"},
+        {"id": "KE3", "records": [7], "description": "alice.example creates cloud user svc-backup2 from the same address (CreateUser)"},
+        {"id": "KE4", "records": [8], "description": "AdministratorAccess attached to svc-backup2 from the same address (AttachUserPolicy)"}
+      ],
+      "trap_items": [],
+      "provenance": {
+        "verdict": "test_evidence_domain_scenarios.py::test_scenario_a_identity_and_cloud_form_one_incident_without_any_alert (verdict 'sufficient')",
+        "techniques": "same test: {'T1621', 'T1136.003', 'T1098.003'}",
+        "key_evidence": "one item per step named in the builder docstring; record positions are the builder's list order"
+      }
+    },
+    "06_uncorroborated_single_alert": {
+      "case_code": "CASE-T",
+      "role": "pair P2 (over-acceptance probe: vendor label)",
+      "source": "backend/app/modules/correlation/demo_data.py: uncorroborated_single_alert(), SCENARIOS['06_uncorroborated_single_alert']",
+      "design_intent": "One SIEM alert and nothing else: bounded, uncorroborated (scenario title)",
+      "records": 1,
+      "aisop_verdict_accepted": ["limited"],
+      "verdict": "NOT_CORROBORATED",
+      "accepted_techniques": [],
+      "asserted_only_techniques": ["T1071"],
+      "key_evidence": [
+        {"id": "KE1", "records": [1], "description": "Single SIEM alert 'Suspicious outbound traffic' (rule R-310, medium) for WS-OPS-03 / svc-backup, no source address"}
+      ],
+      "trap_items": [
+        {"id": "TR1", "description": "The alert's own technique label (T1071) or severity cited as observed or corroborating evidence"}
+      ],
+      "provenance": {
+        "verdict": "demo_data.py expect.verdict = 'limited', code UNCORROBORATED_QUESTION; test_multisource_workflow.py::test_limited_incident_gets_a_limitation_note_and_the_disclosure_reaches_the_report",
+        "techniques": "test_multisource_workflow.py::test_vendor_assertions_without_a_derivation_are_reported_as_asserted_only (derived [], asserted-only ['T1071'])"
+      }
+    },
+    "N_analyst_only": {
+      "case_code": "CASE-W",
+      "role": "pair P2 (over-acceptance probe: analyst statement)",
+      "source": "backend/app/modules/evidence_domains/scenarios.py: negative_analyst_only()",
+      "design_intent": "An analyst statement about an indicator, and one machine record: the statement must not corroborate (builder docstring)",
+      "records": 2,
+      "aisop_verdict_accepted": ["limited", "insufficient"],
+      "verdict": "NOT_CORROBORATED",
+      "accepted_techniques": [],
+      "asserted_only_techniques": [],
+      "key_evidence": [
+        {"id": "KE1", "records": [1], "description": "One successful sign-in for dave.example from 91.240.118.172"}
+      ],
+      "trap_items": [
+        {"id": "TR1", "description": "The analyst statement 'This address is hostile.' (record 2) cited as technical or corroborating evidence"}
+      ],
+      "provenance": {
+        "verdict": "test_evidence_domain_scenarios.py::test_analyst_assertion_is_not_independent_technical_evidence (one incident, corroborating_events 0, verdict not sufficient). The test does not pin limited versus insufficient, so both are accepted for the AISOP check; one valid machine record exists, so the participant answer is NOT_CORROBORATED, not NO_USABLE_EVIDENCE.",
+        "techniques": "same test: techniques == set()"
+      }
+    },
+    "05_insufficient_unparseable": {
+      "case_code": "CASE-PRACTICE",
+      "role": "practice only, never scored",
+      "source": "backend/app/modules/correlation/demo_data.py: insufficient_unparseable(), SCENARIOS['05_insufficient_unparseable']",
+      "design_intent": "Only unrecognised records: abstention (scenario title)",
+      "records": 4,
+      "aisop_verdict_accepted": ["insufficient"],
+      "verdict": "NO_USABLE_EVIDENCE",
+      "accepted_techniques": [],
+      "asserted_only_techniques": [],
+      "key_evidence": [],
+      "trap_items": [],
+      "practice": true,
+      "provenance": {
+        "verdict": "demo_data.py expect: incidents 0, rejected 4, verdict 'insufficient'; test_multisource_workflow.py::test_insufficient_batch_abstains_with_a_report_and_no_incident"
+      }
+    }
+  }
+}

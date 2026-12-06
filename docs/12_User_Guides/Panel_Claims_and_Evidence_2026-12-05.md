@@ -15,7 +15,7 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 | # | Claim (abstract wording) | Status |
 |---|---|---|
 | C1 | Supports SOC analysts during incident investigation | IMPLEMENTED+TESTED (no analyst study) |
-| C2 | Ingests prioritized security alerts | IMPLEMENTED+TESTED for ingestion; PARTIAL for "prioritized" |
+| C2 | Ingests prioritized security alerts | IMPLEMENTED+TESTED (ingestion keeps upstream severity; AISOP adds its own deterministic incident priority, ADR-022, 2026-12-06) |
 | C3 | Extracts indicators of compromise (IOCs) | IMPLEMENTED+TESTED |
 | C4 | Enriches them with threat intelligence | IMPLEMENTED+TESTED (local feeds, all three paths); coverage NOT MEASURED |
 | C5 | Maps attacker behaviour to MITRE ATT&CK | IMPLEMENTED+TESTED, measured (recall is low) |
@@ -67,7 +67,17 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 - Earlier two-file test on the same source: 0 of 377 records accepted before four adapter edits, 377 of 377 after (same document).
 - Second real source: Loghub OpenSSH sample, 2,000 of 2,000 records accepted, every timestamp flagged as year-assumed (same document).
 
-**Status:** IMPLEMENTED+TESTED for ingestion. PARTIAL for "prioritized": the adapters keep the vendor's severity (for example `generic_siem_adapter.py` reads `severity`, `urgency` or `priority`) and the alert query can filter by severity, but AISOP does not compute its own alert priority score. It takes alerts that an upstream SIEM or sensor has already prioritized.
+**Status:** IMPLEMENTED+TESTED for ingestion. PARTIAL for "prioritized": the adapters keep the vendor's severity (for example `generic_siem_adapter.py` reads `severity`, `urgency` or `priority`) and the alert query can filter by severity, and, since 2026-12-06, AISOP also computes its own priority for each investigated incident (ADR-022, `prio-v1`, `backend/app/modules/correlation/priority.py`, tests `test_incident_priority.py`). It is a 0-100 score and a band P1 to P4, built from:
+- the upstream severity;
+- the sufficiency verdict;
+- the highest ATT&CK tactic from rule-derived mappings;
+- the number of distinct de-duplicated source types;
+- a small, capped threat-intel factor. Threat intel alone stays P4.
+
+Every factor is shown with its contribution. Analyst statements and AI output are never used, and the priority never changes the verdict, the mapping or any gate. Demo scenario 01 scores 90 (P1); the single uncorroborated alert (scenario 06) scores 28 (P3). Limits:
+- the weights are expert-set, not calibrated on labelled data;
+- no asset-criticality inventory exists;
+- single alerts in the queue are not scored before an investigation runs.
 
 **Beyond the abstract**
 - **Nothing is invented at ingest.** A record with no usable time is rejected, not guessed; a syslog line with no year needs an explicit `--year` and every record is marked `year_assumed` (`backend/scripts/syslog_to_records.py`, described in `Real_Format_Ingestion_Result.md`). Test: `test_alert_adapters_no_invented_values.py`.
@@ -75,7 +85,7 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 - **Untrusted script text stays inert.** The PowerShell adapter reads only event IDs 4103, 4104 and 800 and keeps script text as a bounded inert observable (ADR-021).
 
 **Limit:** real-format testing covers one Windows forwarder shape (Sysmon, Security, PowerShell) and one SSH log; other vendors' real exports, including real Suricata EVE, were not tested (`Real_Format_Ingestion_Result.md`). Field-level correctness was checked only on the two-file test.
-**If challenged on "prioritized":** "AISOP ingests alerts that a SIEM has already prioritized and keeps their severity; it does not re-rank alerts itself, and I would word the abstract that way."
+**If challenged on "prioritized":** "AISOP keeps the severity the SIEM gave and adds its own explainable priority per incident. Each point comes from evidence: the sufficiency verdict, rule-based ATT&CK tactics and independent sources. The weights are set by hand, not learned, and I show every factor."
 
 ---
 
