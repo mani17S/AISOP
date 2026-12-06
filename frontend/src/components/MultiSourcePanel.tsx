@@ -140,7 +140,7 @@ export const RationalePanel: React.FC<{ r?: MultiSourceRationale }> = ({ r }) =>
       <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Why this result? Evidence sufficiency rationale</summary>
       <div style={{ marginTop: '8px' }} aria-label="Evidence sufficiency rationale">
         {r.completeness !== 'complete' && (
-          <p role="status" style={{ margin: '0 0 8px' }}>
+          <p style={{ margin: '0 0 8px' }}>
             This rationale is {r.completeness === 'partial' ? 'partial' : 'unavailable'}: the explanation could not be fully recorded
             {r.trace_error ? ` (${r.trace_error})` : ''}. The verdict above is unaffected.
           </p>
@@ -249,7 +249,7 @@ export const RationalePanel: React.FC<{ r?: MultiSourceRationale }> = ({ r }) =>
           </ul>
         )}
         {cut.length > 0 && (
-          <p role="status" style={{ margin: '8px 0 0' }}>Some lists were shortened to keep this view bounded: {cut.join(', ')}.</p>
+          <p style={{ margin: '8px 0 0' }}>Some lists were shortened to keep this view bounded: {cut.join(', ')}.</p>
         )}
         <h4 style={{ margin: '8px 0 4px' }}>Limits of this explanation</h4>
         <ul style={{ margin: '0 0 0 18px' }}>
@@ -269,8 +269,9 @@ export const VerdictBanner: React.FC<{ s: MultiSourceSufficiency; title?: string
   const style = VERDICT_STYLE[s.verdict] ?? INSUFFICIENT_STYLE;
   const raise = s.verdict === 'sufficient' ? [] : whatWouldRaiseVerdict(s.reason_codes);
   return (
+    // Not a live region: one banner per incident holds tables and lists. The panel announces completion once per run instead.
     <div
-      role="status"
+      role="group"
       aria-label={`Evidence sufficiency verdict ${style.label}`}
       style={{ border: `2px solid ${style.color}`, borderRadius: '6px', padding: '12px 16px', marginBottom: '12px' }}
     >
@@ -673,6 +674,20 @@ export const MultiSourceResultView: React.FC<{ data: MultiSourceInvestigation; s
   </div>
 );
 
+/** One-line screen reader announcement after a run: only the verdicts the server returned, counted per incident. */
+export const completionAnnouncement = (data: MultiSourceInvestigation): string => {
+  const incidents = data.incidents ?? [];
+  const label = (s: MultiSourceSufficiency) => (VERDICT_STYLE[s.verdict] ?? INSUFFICIENT_STYLE).label;
+  if (incidents.length === 0) {
+    return data.batch_sufficiency ? `Investigation complete: ${label(data.batch_sufficiency)}. No incident could be formed.` : 'Investigation complete: no incident could be formed.';
+  }
+  const labels = incidents.map((inc) => label(inc.sufficiency));
+  if (labels.length === 1) return `Investigation complete: ${labels[0]}.`;
+  const counts = new Map<string, number>();
+  for (const l of labels) counts.set(l, (counts.get(l) ?? 0) + 1);
+  return `Investigation complete: ${incidents.length} incidents, ${[...counts].map(([l, n]) => `${n} ${l}`).join(', ')}.`;
+};
+
 interface MultiSourcePanelProps {
   caseId: string;
   caseClosed?: boolean;
@@ -692,6 +707,8 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
   // The AI run's own result is held apart from the deterministic one so the deterministic analysis never changes or disappears.
   const [aiResult, setAiResult] = useState<MultiSourceInvestigation | null>(null);
   const [aiRunning, setAiRunning] = useState<boolean>(false);
+  // Text for the persistent live region, set once when an analyst-started run completes.
+  const [completed, setCompleted] = useState<string | null>(null);
 
   const loadExisting = useCallback(async () => {
     try {
@@ -752,12 +769,14 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
     setBusy(true);
     setError(null);
     setAiResult(null);
+    setCompleted(null);
     try {
       // The deterministic investigation never waits for the AI step: it is always requested with the model off.
       const data = await api.startMultiSourceInvestigation(caseId, { use_llm: false, force });
       setResult(data);
       setStale(false);
       onInvestigationChanged?.();
+      setCompleted(completionAnnouncement(data));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The investigation could not be completed.');
     } finally {
@@ -785,10 +804,14 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         The deterministic investigation uses only evidence linked to this case and needs no language model. Nothing here executes a response or containment action.
       </p>
       {error && <div className="alert-box alert-error" role="alert">{error}</div>}
-      {busy && <p role="status">Processing: normalizing evidence, correlating sources and evaluating sufficiency. No language model is used in this step.</p>}
-      {!result && loaded && !busy && !error && (
-        <p role="status">No multi-source investigation has been run for this case yet. Select &quot;Start&quot; to analyse the linked evidence.</p>
-      )}
+      {/* One persistent polite live region: always mounted, only its content changes, so assistive technology announces it. */}
+      <div role="status">
+        {busy && <p>Processing: normalizing evidence, correlating sources and evaluating sufficiency. No language model is used in this step.</p>}
+        {!result && loaded && !busy && !error && (
+          <p>No multi-source investigation has been run for this case yet. Select &quot;Start&quot; to analyse the linked evidence.</p>
+        )}
+        {completed && !busy && <span className="visually-hidden">{completed}</span>}
+      </div>
       {result && canSynthesizeReports() && !caseClosed && (
         <AiExplanationStep
           caseId={caseId}
@@ -945,14 +968,14 @@ export const isFocusLost = (): boolean => {
  * timer element that is not announced every second. It replaces the button that started the run, so on mount it takes
  * keyboard focus onto Cancel (WCAG 2.4.3) instead of leaving it on the removed button.
  */
-export const AiRunStatus: React.FC<{ elapsed: number; onCancel: () => void; unchanged?: string }> = ({ elapsed, onCancel, unchanged = 'The deterministic result is unchanged.' }) => {
+export const AiRunStatus: React.FC<{ elapsed: number; onCancel: () => void; unchanged?: string; live?: boolean }> = ({ elapsed, onCancel, unchanged = 'The deterministic result is unchanged.', live = true }) => {
   const cancelButtonRef = React.useRef<HTMLButtonElement>(null);
   useEffect(() => {
     cancelButtonRef.current?.focus();
   }, []);
   return (
     <div className="ai-run-status">
-      <p role="status" aria-live="polite" style={{ margin: 0 }}>Local model running, this can take over a minute. {unchanged}</p>
+      <p role={live ? 'status' : undefined} aria-live={live ? 'polite' : undefined} style={{ margin: 0 }}>Local model running, this can take over a minute. {unchanged}</p>
       <span role="timer" aria-live="off" className="font-mono">Elapsed {formatElapsed(elapsed)}</span>
       <button ref={cancelButtonRef} className="btn btn-secondary" onClick={onCancel}>Cancel</button>
     </div>
@@ -1018,15 +1041,19 @@ export const AiExplanationStep: React.FC<{
         The investigation below is complete without it. A local language model runs on this machine and can be slow. It runs only if the evidence check allows it, and every claim it makes is checked against the evidence.
       </p>
       {state.kind === 'running' ? (
-        <AiRunStatus elapsed={elapsed} onCancel={() => cancelRef.current?.()} />
+        <AiRunStatus elapsed={elapsed} onCancel={() => cancelRef.current?.()} live={false} />
       ) : (
         <button ref={runButtonRef} className="btn btn-primary" disabled={disabled} onClick={() => void run()}>
           {state.kind === 'timeout' || state.kind === 'failed' ? 'Retry AI explanation' : alreadyRun || state.kind === 'done' ? 'Run AI explanation again' : 'Run AI explanation'}
         </button>
       )}
-      {state.kind === 'done' && <p role="status" style={{ margin: '8px 0 0' }}>AI explanation finished in {state.seconds} s. It is shown in its own section, labelled as AI-generated.</p>}
-      {state.kind === 'timeout' && <p role="status" style={{ margin: '8px 0 0' }}>AI timed out after {Math.round(timeoutMs / 1000)} s. The deterministic result is unchanged. The server may still finish this run in the background.</p>}
-      {state.kind === 'cancelled' && <p role="status" style={{ margin: '8px 0 0' }}>AI explanation cancelled. The deterministic result is unchanged. The server may still finish this run in the background.</p>}
+      {/* Persistent polite live region for this step: mounted from the start, only its content changes. */}
+      <div role="status">
+        {state.kind === 'running' && <span className="visually-hidden">Local model running, this can take over a minute. The deterministic result is unchanged.</span>}
+        {state.kind === 'done' && <p style={{ margin: '8px 0 0' }}>AI explanation finished in {state.seconds} s. It is shown in its own section, labelled as AI-generated.</p>}
+        {state.kind === 'timeout' && <p style={{ margin: '8px 0 0' }}>AI timed out after {Math.round(timeoutMs / 1000)} s. The deterministic result is unchanged. The server may still finish this run in the background.</p>}
+        {state.kind === 'cancelled' && <p style={{ margin: '8px 0 0' }}>AI explanation cancelled. The deterministic result is unchanged. The server may still finish this run in the background.</p>}
+      </div>
       {state.kind === 'failed' && <p role="alert" style={{ margin: '8px 0 0' }}>The AI explanation could not be completed ({state.message}). The deterministic result is unchanged.</p>}
     </section>
   );

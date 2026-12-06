@@ -570,3 +570,52 @@ describe('AI run focus management (WCAG 2.4.3; DOM-simulated)', () => {
     assert.strictEqual(document.activeElement, $('elsewhere'));
   });
 });
+
+describe('Status messages use persistent live regions (WCAG 4.1.3; DOM-simulated)', () => {
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === label) as HTMLButtonElement;
+  const suff = { verdict: 'insufficient', rule_version: 'suff-v4', reason_codes: ['NO_EVIDENCE'], reasons: [], assessment_sha256: 'a'.repeat(64), abstain: true, counts: {}, evidence_ids: [] };
+  const run = {
+    schema: 'multisource-v1', status: 'completed', use_llm: false, workflow_version: 'multi-source-v1', evidence_fingerprint: 'f'.repeat(64),
+    investigation_id: 'inv-1', counts: {}, sources: [], rejected: [], contradictions: [], batch_sufficiency: suff, batch_report_markdown: null,
+    incidents: [], ledger: { head: 'b'.repeat(64), verified: true, steps: [] },
+  };
+
+  it('the multi-source panel keeps one status region mounted and announces completion once, with the verdict only', async () => {
+    let answer: (r: Response) => void = () => {};
+    (globalThis as { fetch?: unknown }).fetch = (_url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'POST'
+        ? new Promise<Response>((r) => { answer = r; })
+        : Promise.resolve(new Response(JSON.stringify({ detail: 'x', error: { code: 'RESOURCE_NOT_FOUND', message: 'x' } }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
+    await act(async () => { root.render(<AuthProvider><MultiSourcePanel caseId="c1" /></AuthProvider>); });
+    await settle();
+    const region = container.querySelector('[role="region"] > [role="status"]') as HTMLElement;
+    assert.ok(region.textContent!.includes('No multi-source investigation has been run'));
+    await act(async () => { button('Start multi-source investigation').click(); });
+    assert.strictEqual(container.querySelector('[role="region"] > [role="status"]'), region, 'same node while busy');
+    assert.ok(region.textContent!.startsWith('Processing:'));
+    await act(async () => { answer(new Response(JSON.stringify(run), { status: 200, headers: { 'Content-Type': 'application/json' } })); });
+    await settle();
+    assert.strictEqual(container.querySelector('[role="region"] > [role="status"]'), region, 'same node after the run');
+    assert.strictEqual(region.textContent, 'Investigation complete: INSUFFICIENT. No incident could be formed.');
+    assert.ok(region.querySelector('.visually-hidden'));
+    for (const banner of container.querySelectorAll('[aria-label^="Evidence sufficiency verdict"]')) {
+      assert.notStrictEqual(banner.getAttribute('role'), 'status');
+      assert.strictEqual(banner.closest('[role="status"], [aria-live]'), null, 'verdict banners sit outside any live region');
+    }
+  });
+
+  it('the AI step announces running and its outcome through one region that was already mounted', async () => {
+    (globalThis as { fetch?: unknown }).fetch = () => new Promise(() => {});
+    render(<AiExplanationStep caseId="c1" onResult={() => {}} />);
+    const region = container.querySelector('section[aria-label="AI explanation"] > [role="status"]') as HTMLElement;
+    assert.strictEqual(region.textContent, '');
+    await act(async () => { button('Run AI explanation').click(); });
+    assert.ok(region.textContent!.includes('Local model running'));
+    assert.strictEqual(container.querySelectorAll('[role="status"]').length, 1, 'the run status line is not a second live region');
+    click(button('Cancel'));
+    await settle();
+    assert.strictEqual(container.querySelector('section[aria-label="AI explanation"] > [role="status"]'), region);
+    assert.ok(region.textContent!.includes('AI explanation cancelled'));
+  });
+});

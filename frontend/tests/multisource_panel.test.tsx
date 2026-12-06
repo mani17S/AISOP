@@ -16,7 +16,7 @@ import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
 import { DetectionRules, RuleReview } from '../src/components/DetectionRules';
-import { AiExplanationStep, AiResultSection, AiRunStatus, aiStatusLabel, fallbackExplanation,ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, PrioritySection, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
+import { AiExplanationStep, AiResultSection, AiRunStatus, aiStatusLabel, completionAnnouncement, fallbackExplanation,ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, PrioritySection, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { EvidenceIntegrity } from '../src/components/EvidenceIntegrity';
@@ -102,7 +102,22 @@ describe('Multi-source panel', () => {
     assert.ok(html.includes('Evidence sufficiency: LIMITED'));
     assert.ok(html.includes('NOT confirmed conclusions'));
     assert.ok(html.includes('UNCORROBORATED_QUESTION') && html.includes('meaning of UNCORROBORATED_QUESTION'));
-    assert.ok(html.includes('role="status"'));
+    assert.ok(html.includes('role="group" aria-label="Evidence sufficiency verdict LIMITED"'));
+  });
+
+  it('WCAG 4.1.3: per-incident verdict banners and rationale notes are not live regions (no mass announcement)', () => {
+    const banner = renderToStaticMarkup(<VerdictBanner s={withRationale(rationale({ completeness: 'partial', trace_error: 'RuntimeError', truncated: { units: true } }))} />);
+    assert.ok(banner.includes('This rationale is partial') && banner.includes('Some lists were shortened'));
+    assert.ok(!banner.includes('role="status"') && !banner.includes('aria-live'));
+    assert.ok(!render(<MultiSourceResultView data={data('limited')} />).includes('role="status"'));
+  });
+
+  it('completion announcement is one line built only from the returned verdicts', () => {
+    assert.strictEqual(completionAnnouncement(data('limited')), 'Investigation complete: LIMITED.');
+    const two = data('sufficient');
+    two.incidents = [two.incidents[0], { ...two.incidents[0], incident_id: 'x', sufficiency: suff('insufficient') }, { ...two.incidents[0], incident_id: 'y' }];
+    assert.strictEqual(completionAnnouncement(two), 'Investigation complete: 3 incidents, 2 SUFFICIENT, 1 INSUFFICIENT.');
+    assert.strictEqual(completionAnnouncement({ ...data('sufficient'), incidents: [], batch_sufficiency: suff('insufficient') }), 'Investigation complete: INSUFFICIENT. No incident could be formed.');
   });
 
   it('shows INSUFFICIENT as no conclusion and SUFFICIENT without the warning', () => {
@@ -375,6 +390,8 @@ describe('AI run is honest about time and keeps the deterministic result visible
     const html = render(<AiRunStatus elapsed={75} onCancel={() => {}} />);
     assert.ok(html.includes('Local model running, this can take over a minute'));
     assert.ok(html.includes('role="status"') && html.includes('aria-live="polite"'));
+    const quiet = render(<AiRunStatus elapsed={75} onCancel={() => {}} live={false} />);
+    assert.ok(quiet.includes('Local model running') && !quiet.includes('role="status"') && !quiet.includes('aria-live="polite"'));
     assert.ok(html.includes('role="timer"') && html.includes('aria-live="off"') && html.includes('Elapsed 1:15'));
     assert.ok(html.includes('Cancel'));
     assert.ok(!html.includes('%') && !html.includes('<progress') && !html.includes('role="progressbar"'));
@@ -408,6 +425,8 @@ describe('AI run is honest about time and keeps the deterministic result visible
     assert.ok(timeout.includes('AI timed out') && timeout.includes('deterministic result is unchanged') && timeout.includes('Retry AI explanation'));
     const failed = render(<AiExplanationStep caseId="c1" onResult={() => {}} initialState={{ kind: 'failed', message: 'The server could not be reached.' }} />);
     assert.ok(failed.includes('could not be completed (The server could not be reached.)') && failed.includes('role="alert"') && failed.includes('Retry AI explanation'));
+    assert.match(timeout, /<div role="status"><p[^>]*>AI timed out/);              // inside the step's persistent live region
+    assert.ok(render(<AiExplanationStep caseId="c1" onResult={() => {}} />).includes('<div role="status"></div>')); // mounted empty before any run
     const cancelled = render(<AiExplanationStep caseId="c1" onResult={() => {}} initialState={{ kind: 'cancelled' }} />);
     assert.ok(cancelled.includes('AI explanation cancelled') && cancelled.includes('deterministic result is unchanged') && cancelled.includes('Run AI explanation'));
   });
