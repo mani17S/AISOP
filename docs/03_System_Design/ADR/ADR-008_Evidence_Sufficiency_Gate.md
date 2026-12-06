@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-008 |
-| **Status** | PROPOSED, revised 2026-11-12 (suff-v2, Stage 3C-R). Approval pending; an ADR is immutable only once approved. Stage 5 revision (2026-11-12): rule table `suff-v3` (see section Stage 5 below). Stage 4 review (2026-11-12): the gate is now reached through the case API (ADR-010); decision unchanged; verdicts are persisted inside the stored multisource result, so the audit row, not a dedicated table, is the durable record (PARTIAL). |
+| **Status** | APPROVED by the owner 2026-12-06, as implemented (rule table `suff-v3`, including the ADR-013 contradiction revision). From this date the ADR is immutable; changes need a new ADR. History: PROPOSED, revised 2026-11-12 (suff-v2, Stage 3C-R). Stage 5 revision (2026-11-12): rule table `suff-v3` (see section Stage 5 below). Stage 4 review (2026-11-12): the gate is now reached through the case API (ADR-010); decision unchanged; verdicts are persisted inside the stored multisource result, so the audit row, not a dedicated table, is the durable record (PARTIAL). |
 | **Date Proposed** | 2026-11-11 (revision 1: suff-v1); 2026-11-12 (revision 2: suff-v2) |
 | **Decision Maker** | Project Owner |
 | **Supersedes / Extends** | Extends ADR-001 (direct LLM abstraction) and ADR-007 (vendor-neutral evidence); shares the independence notion with ADR-009; supersedes nothing |
