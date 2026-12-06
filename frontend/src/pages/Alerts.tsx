@@ -517,8 +517,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            <span>Per page:</span>
+            <label htmlFor="alerts-per-page">Per page:</label>
             <select
+              id="alerts-per-page"
               className="select-input"
               style={{ padding: '2px 8px', fontSize: '12px' }}
               value={limit}
@@ -1017,8 +1018,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                   {promoteError && <div className="alert-box alert-error">{promoteError}</div>}
 
                   <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <label className="form-label">Case Title</label>
+                    <label className="form-label" htmlFor="promote-case-title">Case Title</label>
                     <input
+                      id="promote-case-title"
                       type="text"
                       className="input-field"
                       style={{ width: '100%' }}
@@ -1029,8 +1031,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                   </div>
 
                   <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <label className="form-label">Case Severity</label>
+                    <label className="form-label" htmlFor="promote-case-severity">Case Severity</label>
                     <select
+                      id="promote-case-severity"
                       className="select-input"
                       style={{ width: '100%' }}
                       value={caseSeverity}
@@ -1045,8 +1048,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                   </div>
 
                   <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <label className="form-label">Investigation Description & Rationale</label>
+                    <label className="form-label" htmlFor="promote-case-description">Investigation Description & Rationale</label>
                     <textarea
+                      id="promote-case-description"
                       className="input-field"
                       style={{ width: '100%', height: '110px', fontFamily: 'var(--font-sans)', fontSize: '13px' }}
                       value={caseDescription}
@@ -1132,8 +1136,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
 
                 <div style={{ display: 'flex', gap: '12px', marginBottom: '14px', flexWrap: 'wrap' }}>
                   <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label className="form-label">Vendor Adapter</label>
+                    <label className="form-label" htmlFor="ingest-vendor-adapter">Vendor Adapter</label>
                     <select
+                      id="ingest-vendor-adapter"
                       className="select-input"
                       style={{ width: '100%' }}
                       value={selectedAdapter}
@@ -1148,8 +1153,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                   </div>
 
                   <div style={{ flex: 1, minWidth: '200px' }}>
-                    <label className="form-label">Source Identifier / Collector</label>
+                    <label className="form-label" htmlFor="ingest-source-identifier">Source Identifier / Collector</label>
                     <input
+                      id="ingest-source-identifier"
                       type="text"
                       className="input-field"
                       style={{ width: '100%' }}
@@ -1161,8 +1167,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Raw Alerts Payload (JSON Array or Object)</label>
+                  <label className="form-label" htmlFor="ingest-raw-payload">Raw Alerts Payload (JSON Array or Object)</label>
                   <textarea
+                    id="ingest-raw-payload"
                     className="input-field"
                     style={{
                       width: '100%',

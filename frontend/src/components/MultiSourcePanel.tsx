@@ -715,7 +715,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
   };
 
   return (
-    <div aria-label="Multi-source investigation">
+    <div role="region" aria-label="Multi-source investigation">
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '16px' }}>
         <button className="btn btn-primary" disabled={busy || aiRunning || caseClosed} onClick={() => void start(false)}>
           {busy ? 'Investigating...' : result ? 'Re-run multi-source investigation' : 'Start multi-source investigation'}
@@ -883,17 +883,30 @@ export const useElapsedSeconds = (running: boolean): number => {
 
 export const formatElapsed = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
+/** True when keyboard focus was dropped (its element was removed or disabled), so moving it cannot steal it from the analyst. */
+export const isFocusLost = (): boolean => {
+  const active = document.activeElement;
+  return !active || active === document.body || (active as HTMLButtonElement).disabled === true;
+};
+
 /**
  * Status line for a running local-model call. The words sit in a polite live region; the ticking counter is a separate
- * timer element that is not announced every second.
+ * timer element that is not announced every second. It replaces the button that started the run, so on mount it takes
+ * keyboard focus onto Cancel (WCAG 2.4.3) instead of leaving it on the removed button.
  */
-export const AiRunStatus: React.FC<{ elapsed: number; onCancel: () => void; unchanged?: string }> = ({ elapsed, onCancel, unchanged = 'The deterministic result is unchanged.' }) => (
-  <div className="ai-run-status">
-    <p role="status" aria-live="polite" style={{ margin: 0 }}>Local model running, this can take over a minute. {unchanged}</p>
-    <span role="timer" aria-live="off" className="font-mono">Elapsed {formatElapsed(elapsed)}</span>
-    <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-  </div>
-);
+export const AiRunStatus: React.FC<{ elapsed: number; onCancel: () => void; unchanged?: string }> = ({ elapsed, onCancel, unchanged = 'The deterministic result is unchanged.' }) => {
+  const cancelButtonRef = React.useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelButtonRef.current?.focus();
+  }, []);
+  return (
+    <div className="ai-run-status">
+      <p role="status" aria-live="polite" style={{ margin: 0 }}>Local model running, this can take over a minute. {unchanged}</p>
+      <span role="timer" aria-live="off" className="font-mono">Elapsed {formatElapsed(elapsed)}</span>
+      <button ref={cancelButtonRef} className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+};
 
 type AiStepState = { kind: 'idle' } | { kind: 'running' } | { kind: 'done'; seconds: number } | { kind: 'timeout' } | { kind: 'cancelled' } | { kind: 'failed'; message: string };
 
@@ -911,6 +924,20 @@ export const AiExplanationStep: React.FC<{
   const [state, setState] = useState<AiStepState>(initialState ?? { kind: 'idle' });
   const elapsed = useElapsedSeconds(state.kind === 'running');
   const cancelRef = React.useRef<(() => void) | null>(null);
+  const runButtonRef = React.useRef<HTMLButtonElement>(null);
+  const wasRunning = React.useRef(false);
+
+  // When the run ends, Cancel disappears: return focus to the run button, unless the analyst has moved it elsewhere.
+  useEffect(() => {
+    if (state.kind === 'running') {
+      wasRunning.current = true;
+      return;
+    }
+    if (wasRunning.current) {
+      wasRunning.current = false;
+      if (isFocusLost()) runButtonRef.current?.focus();
+    }
+  }, [state.kind]);
 
   const run = async () => {
     if (cancelRef.current) return;                 // a run is already active: never send a duplicate request
@@ -942,7 +969,7 @@ export const AiExplanationStep: React.FC<{
       {state.kind === 'running' ? (
         <AiRunStatus elapsed={elapsed} onCancel={() => cancelRef.current?.()} />
       ) : (
-        <button className="btn btn-primary" disabled={disabled} onClick={() => void run()}>
+        <button ref={runButtonRef} className="btn btn-primary" disabled={disabled} onClick={() => void run()}>
           {state.kind === 'timeout' || state.kind === 'failed' ? 'Retry AI explanation' : alreadyRun || state.kind === 'done' ? 'Run AI explanation again' : 'Run AI explanation'}
         </button>
       )}

@@ -81,7 +81,7 @@ describe('Domain evidence views', () => {
 
   it('shows contradictions and uncertainty instead of hiding them', () => {
     const html = render(<GraphSection graph={graph} />);
-    assert.ok(html.includes('OUTCOME_CONFLICT_WITHIN_2S') && html.includes('role="alert"'));
+    assert.ok(html.includes('OUTCOME_CONFLICT_WITHIN_2S') && html.includes('aria-label="Contradictory evidence"')); // static content: a labelled region, not an alert
     assert.ok(html.includes('TOOL_ASSERTED_ONLY') && html.includes('forensic tool'));
   });
 
@@ -145,7 +145,8 @@ const contradiction = (o: Partial<ContradictionView>): ContradictionView => ({
 describe('Contradiction display (ADR-013)', () => {
   it('states that a material contradiction limits the verdict, shows both records and what would resolve it, and does not call it resolved', () => {
     const html = render(<ContradictionSection items={[contradiction({})]} />);
-    assert.ok(html.includes('Conflicting evidence limits this verdict') && html.includes('role="alert"'));
+    // Static content: a named region, not an assertive alert (WCAG 4.1.3: alert is for time-sensitive changes only).
+    assert.ok(html.includes('Conflicting evidence limits this verdict') && html.includes('role="region"') && !html.includes('role="alert"'));
     assert.ok(html.includes('mailgw-synthetic') && html.includes('dfir-collector-synthetic') && html.includes('delivery') && html.includes('artefact_earlier'));
     assert.ok(html.includes('Material: unresolved, affects the verdict') && html.includes('capped at LIMITED'));
     assert.ok(html.includes('reported, not resolved') && html.includes('Obtain the creation and modification times'));

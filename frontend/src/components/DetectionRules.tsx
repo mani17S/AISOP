@@ -67,7 +67,7 @@ export const RuleReview: React.FC<{
   };
 
   return (
-    <div className="rule-review" aria-label="Lead review of this rule">
+    <div className="rule-review" role="region" aria-label="Lead review of this rule">
       <p role="status" className="case-verdict-meta">
         <strong>Lead review:</strong> {REVIEW_TEXT[state]}
         {review?.reviewed_by ? ` ${review.reviewed_by}` : ''}

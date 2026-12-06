@@ -332,7 +332,7 @@ export const Cases: React.FC<CasesProps> = ({
               </div>
 
               <div className="form-group">
-                <label className="form-label">Briefing & Notes</label>
+                <span className="form-label">Briefing & Notes</span>
                 <div style={{ background: 'var(--bg-input)', padding: '12px', borderRadius: '6px', fontSize: '13px' }}>
                   {selectedCase.description || 'No briefing recorded.'}
                 </div>
@@ -395,8 +395,9 @@ export const Cases: React.FC<CasesProps> = ({
               <div className="modal-body">
                 {createError && <div className="alert-box alert-error" role="alert">{createError}</div>}
                 <div className="form-group">
-                  <label className="form-label">Title *</label>
+                  <label className="form-label" htmlFor="case-create-title">Title *</label>
                   <input
+                    id="case-create-title"
                     type="text"
                     className="input-field"
                     required
@@ -408,8 +409,9 @@ export const Cases: React.FC<CasesProps> = ({
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Severity Tier *</label>
+                  <label className="form-label" htmlFor="case-create-severity">Severity Tier *</label>
                   <select
+                    id="case-create-severity"
                     className="select-input"
                     style={{ width: '100%' }}
                     value={newSeverity}
@@ -423,8 +425,9 @@ export const Cases: React.FC<CasesProps> = ({
                   </select>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Description</label>
+                  <label className="form-label" htmlFor="case-create-description">Description</label>
                   <textarea
+                    id="case-create-description"
                     className="input-field"
                     rows={4}
                     maxLength={2000}
@@ -456,8 +459,9 @@ export const Cases: React.FC<CasesProps> = ({
             <div className="modal-body">
               {closeError && <div className="alert-box alert-error" role="alert">{closeError}</div>}
               <div className="form-group">
-                <label className="form-label">Closure Reason (Mandatory Audit Trail) *</label>
+                <label className="form-label" htmlFor="case-closure-reason">Closure Reason (Mandatory Audit Trail) *</label>
                 <textarea
+                  id="case-closure-reason"
                   className="input-field"
                   rows={3}
                   required

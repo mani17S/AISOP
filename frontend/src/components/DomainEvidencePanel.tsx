@@ -42,7 +42,7 @@ const TIME: Record<string, string> = {
 const fmt = (s?: string | null): string => (s ? new Date(s).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'Undated');
 
 export const EvidenceTable: React.FC<{ observations: DomainObservation[] }> = ({ observations }) => (
-  <div className="table-container" aria-label="Case evidence and provenance">
+  <div className="table-container" role="region" aria-label="Case evidence and provenance">
     <EvidenceClassLegend />
     <table>
 <caption className="visually-hidden">Case evidence with source, trust class, time status and raw SHA-256 prefix</caption>
@@ -73,13 +73,13 @@ export const EvidenceTable: React.FC<{ observations: DomainObservation[] }> = ({
 );
 
 export const GraphSection: React.FC<{ graph: GraphView }> = ({ graph }) => (
-  <div aria-label="Entity graph">
+  <div role="region" aria-label="Entity graph">
     <p>
       {graph.nodes.length} entities and {graph.edges.length} typed relationships from {graph.observation_count} observed record(s). Every
       relationship below is stated by at least one record; none is inferred. Independent support counts distinct evidence units, so
       duplicate records count once.
     </p>
-    {graph.truncated && <p role="alert">The graph view is truncated to its size limit.</p>}
+    {graph.truncated && <p>The graph view is truncated to its size limit.</p>}
     {graph.edges.length > 0 && (
       <div className="table-container">
         <table>
@@ -124,7 +124,7 @@ export const GraphSection: React.FC<{ graph: GraphView }> = ({ graph }) => (
     )}
 
     {graph.contradictions.length > 0 && (
-      <div className="alert-box alert-error" role="alert">
+      <div className="alert-box alert-error" role="region" aria-label="Contradictory evidence">
         <strong>Contradictory evidence</strong>
         <ul>{graph.contradictions.map((c, i) => <li key={`${c.reason}-${i}`}><span className="font-mono">{c.reason}</span> ({c.observations.length} records)</li>)}</ul>
       </div>
@@ -176,7 +176,7 @@ export const ContradictionSection: React.FC<{ items: ContradictionView[] }> = ({
   if (items.length === 0) return null;
   const material = items.some((c) => c.affects_verdict);
   return (
-    <div aria-label="Contradictions between records" role={material ? 'alert' : 'status'} style={{ border: `1px solid ${material ? 'var(--severity-critical)' : 'var(--border-color)'}`, borderRadius: '6px', padding: '12px 16px', marginBottom: '12px' }}>
+    <div aria-label="Contradictions between records" role={material ? 'region' : 'status'} style={{ border: `1px solid ${material ? 'var(--severity-critical)' : 'var(--border-color)'}`, borderRadius: '6px', padding: '12px 16px', marginBottom: '12px' }}>
       <strong>{material ? 'Conflicting evidence limits this verdict' : 'Conflicts were found and disclosed'}</strong>
       <p>These records conflict about the same proposition. The conflict is reported, not resolved.</p>
       <div className="table-container">
@@ -208,7 +208,7 @@ export const ContradictionSection: React.FC<{ items: ContradictionView[] }> = ({
 };
 
 export const IntelligenceSection: React.FC<{ items: EnrichmentView[] }> = ({ items }) => (
-  <div aria-label="External intelligence">
+  <div role="region" aria-label="External intelligence">
     <h5><ClassGlyph cls="ti_context" /> External intelligence (context only, not observed in this case)</h5>
     {items.length === 0 ? (
       <p>No external intelligence was attached to this incident.</p>
@@ -234,7 +234,7 @@ export const IntelligenceSection: React.FC<{ items: EnrichmentView[] }> = ({ ite
 );
 
 export const AnalystStatements: React.FC<{ items: AnalystStatementView[] }> = ({ items }) => (
-  <div aria-label="Analyst statements">
+  <div role="region" aria-label="Analyst statements">
     <h5><ClassGlyph cls="analyst_observation" /> Analyst statements (context only, never corroboration)</h5>
     {items.length === 0 ? (
       <p>No analyst statement refers to this incident.</p>
@@ -298,7 +298,7 @@ export const DomainEvidenceImport: React.FC<{ caseId: string; caseClosed?: boole
   };
 
   return (
-    <div aria-label="Import source-agnostic evidence" style={{ marginBottom: '16px' }}>
+    <div role="region" aria-label="Import source-agnostic evidence" style={{ marginBottom: '16px' }}>
       <label>
         Import evidence file (JSON or JSON Lines, aisop.evidence/1 records):{' '}
         <input type="file" accept=".json,.jsonl,application/json" disabled={busy || caseClosed} onChange={(e) => void onFile(e.target.files?.[0])} />

@@ -18,7 +18,7 @@
  */
 
 import { VerificationNote, LEGACY_GROUNDING_EXPLANATION } from './VerificationNote';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useId } from 'react';
 import { api } from '../services/api';
 import {
   CaseResponse,
@@ -27,7 +27,7 @@ import {
   InvestigationValidationResult,
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { AI_EXPLANATION_TIMEOUT_MS, AiRunStatus, MultiSourcePanel, useElapsedSeconds } from './MultiSourcePanel';
+import { AI_EXPLANATION_TIMEOUT_MS, AiRunStatus, MultiSourcePanel, isFocusLost, useElapsedSeconds } from './MultiSourcePanel';
 import { DetectionRules } from './DetectionRules';
 import { EvidenceIntegrity } from './EvidenceIntegrity';
 import { runWithDeadline } from '../utils/deadline';
@@ -108,6 +108,22 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
   const synthCancelRef = React.useRef<(() => void) | null>(null);
   const synthElapsed = useElapsedSeconds(synthesizing);
   const [queryFilter, setQueryFilter] = useState<string>('');
+  const fieldId = useId();
+  const synthResultRef = React.useRef<HTMLDivElement>(null);
+  const synthErrorRef = React.useRef<HTMLDivElement>(null);
+  const wasSynthesizing = React.useRef(false);
+
+  // When a run ends, Cancel disappears: move focus to the outcome (error or result title), unless the analyst moved it elsewhere.
+  useEffect(() => {
+    if (synthesizing) {
+      wasSynthesizing.current = true;
+      return;
+    }
+    if (wasSynthesizing.current) {
+      wasSynthesizing.current = false;
+      if (isFocusLost()) (synthesisError ? synthErrorRef : synthResultRef).current?.focus();
+    }
+  }, [synthesizing, synthesisError]);
 
   // Case Activity state
   const [activities, setActivities] = useState<CaseAuditEventItem[]>(initialActivity || []);
@@ -533,6 +549,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <select
                 className="select-input"
+                aria-label="Filter by event type"
                 value={eventTypeFilter}
                 onChange={(e) => {
                   setEventTypeFilter(e.target.value);
@@ -549,6 +566,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
 
               <select
                 className="select-input"
+                aria-label="Filter by severity"
                 value={severityFilter}
                 onChange={(e) => {
                   setSeverityFilter(e.target.value);
@@ -651,7 +669,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
       {activeTab === 'findings' && (
         <div>
           {synthesisError && (
-            <div className="alert-box alert-error" role="alert" style={{ marginBottom: '16px', display: 'block' }}>
+            <div ref={synthErrorRef} tabIndex={-1} className="alert-box alert-error" role="alert" style={{ marginBottom: '16px', display: 'block' }}>
               {synthesisError}{' '}
               {canSynthesizeReports() && caseDetail.status !== 'closed' && caseDetail.status !== 'archived' && (
                 <button className="btn btn-secondary" disabled={synthesizing} onClick={handleStartInvestigation}>
@@ -682,7 +700,9 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
               </p>
 
               <div style={{ maxWidth: '400px', margin: '0 auto 20px' }}>
+                <label className="form-label" htmlFor={`${fieldId}-query-filter`}>Telemetry filter (optional)</label>
                 <input
+                  id={`${fieldId}-query-filter`}
                   type="text"
                   className="input-field"
                   placeholder="Optional telemetry filter (e.g. process name)..."
@@ -739,7 +759,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
                 }}
               >
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: '14px', color: validationResult.is_valid ? '#34d399' : '#fb923c' }}>
+                  <div ref={synthResultRef} tabIndex={-1} style={{ fontWeight: 600, fontSize: '14px', color: validationResult.is_valid ? '#34d399' : '#fb923c' }}>
                     {validationResult.is_valid ? 'Server-Validated Output (guardrails passed)' : 'Deterministic Fallback Scope Active'}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
@@ -1136,7 +1156,7 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
               </div>
 
               <div className="form-group">
-                <label className="form-label">Normalized Payload</label>
+                <span className="form-label">Normalized Payload</span>
                 <pre
                   style={{
                     background: 'var(--bg-input)',
@@ -1176,8 +1196,9 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
               <div className="modal-body">
                 {linkError && <div className="alert-box alert-error" role="alert">{linkError}</div>}
                 <div className="form-group">
-                  <label className="form-label">Evidence Event UUID *</label>
+                  <label className="form-label" htmlFor={`${fieldId}-link-evidence`}>Evidence Event UUID *</label>
                   <input
+                    id={`${fieldId}-link-evidence`}
                     type="text"
                     className="input-field font-mono"
                     required
@@ -1212,8 +1233,9 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
             <div className="modal-body">
               {closeError && <div className="alert-box alert-error" role="alert">{closeError}</div>}
               <div className="form-group">
-                <label className="form-label">Mandatory Audit Closure Reason *</label>
+                <label className="form-label" htmlFor={`${fieldId}-closure-reason`}>Mandatory Audit Closure Reason *</label>
                 <textarea
+                  id={`${fieldId}-closure-reason`}
                   className="input-field"
                   rows={4}
                   required

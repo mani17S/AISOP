@@ -13,7 +13,7 @@ import { Dialog } from '../src/components/Dialog';
 import { ReportViewer } from '../src/components/ReportViewer';
 import { InvestigationWorkspace } from '../src/components/InvestigationWorkspace';
 import { Cases } from '../src/pages/Cases';
-import { MultiSourcePanel } from '../src/components/MultiSourcePanel';
+import { AiExplanationStep, MultiSourcePanel } from '../src/components/MultiSourcePanel';
 import { Navbar } from '../src/components/Navbar';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { createBaseMockBundle } from './fixtures/report_bundle';
@@ -496,5 +496,77 @@ describe('Cases paging (DOM-simulated)', () => {
     await act(async () => { root.render(<AuthProvider><Cases /></AuthProvider>); });
     await settle();
     assert.strictEqual(button('Next'), undefined);
+  });
+});
+
+describe('Form labels and names (WCAG 1.3.1, 2.5.3, 4.1.2; DOM-simulated)', () => {
+  const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === label) as HTMLButtonElement;
+
+  it('Navbar: API key field has a real label, the hint is not a per-keystroke live region, selects name starts with the visible words', () => {
+    render(<AuthProvider><Navbar currentTab="cases" onSelectTab={() => {}} /></AuthProvider>);
+    const zone = [...document.querySelectorAll('select')].find((s) => (s.getAttribute('aria-label') ?? '').startsWith('Times in'));
+    assert.ok(zone, 'time zone select name starts with "Times in"');
+    const role = [...document.querySelectorAll('select')].find((s) => (s.getAttribute('aria-label') ?? '').startsWith('View as'));
+    assert.ok(role, 'role select name starts with "View as"');
+    click(button('Set API key'));
+    const label = [...document.querySelectorAll('label.form-label')].find((l) => l.textContent === 'API key') as HTMLLabelElement;
+    assert.ok(label && label.htmlFor, 'API key label has htmlFor');
+    assert.strictEqual(document.getElementById(label.htmlFor)!.tagName, 'INPUT');
+    const hint = $('api-key-hint');
+    assert.strictEqual(hint.getAttribute('role'), null);
+    assert.strictEqual(hint.getAttribute('aria-live'), 'off');
+  });
+
+  it('InvestigationWorkspace: evidence filters are named and the synthesis filter has a visible tied label', async () => {
+    (globalThis as { fetch?: unknown }).fetch = () => Promise.reject(new TypeError('stubbed network'));
+    await act(async () => {
+      root.render(
+        <AuthProvider>
+          <InvestigationWorkspace
+            caseId="c1"
+            initialCaseDetail={{ id: 'c1', case_number: 'CASE-1', title: 'T', description: null, severity: 'low', status: 'open', lead_analyst_id: 'a', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', closed_at: null, closure_reason: null } as never}
+            initialEvidence={[]}
+            initialActivity={[]}
+            onBackToQueue={() => {}}
+          />
+        </AuthProvider>,
+      );
+    });
+    const names = [...document.querySelectorAll('select')].map((s) => s.getAttribute('aria-label'));
+    assert.ok(names.includes('Filter by event type') && names.includes('Filter by severity'));
+    click($('ws-tab-findings'));
+    const label = [...document.querySelectorAll('label')].find((l) => l.textContent === 'Telemetry filter (optional)') as HTMLLabelElement;
+    assert.ok(label, 'visible label rendered');
+    assert.strictEqual((document.getElementById(label.htmlFor) as HTMLInputElement).type, 'text');
+  });
+});
+
+describe('AI run focus management (WCAG 2.4.3; DOM-simulated)', () => {
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === label) as HTMLButtonElement;
+  const start = async () => {
+    // The request never answers on its own; only Cancel ends the run.
+    (globalThis as { fetch?: unknown }).fetch = () => new Promise(() => {});
+    render(<><button id="elsewhere">Elsewhere</button><AiExplanationStep caseId="c1" onResult={() => {}} /></>);
+    const run = button('Run AI explanation');
+    run.focus();
+    await act(async () => { run.click(); });
+  };
+
+  it('moves focus to Cancel when the run starts and back to the run button when Cancel disappears', async () => {
+    await start();
+    assert.strictEqual(document.activeElement, button('Cancel'));
+    click(button('Cancel'));
+    await settle();
+    assert.strictEqual(button('Cancel'), undefined);
+    assert.strictEqual(document.activeElement, button('Run AI explanation'));
+  });
+
+  it('does not take focus back when the analyst moved it elsewhere during the run', async () => {
+    await start();
+    $('elsewhere').focus();
+    click(button('Cancel'));
+    await settle();
+    assert.strictEqual(document.activeElement, $('elsewhere'));
   });
 });

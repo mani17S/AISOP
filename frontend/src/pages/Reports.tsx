@@ -209,8 +209,9 @@ export const Reports: React.FC<ReportsPageProps> = ({ initialCaseId }) => {
             <h4 className="drawer-title">Investigation Scope Parameters</h4>
             <div className="filters-grid">
               <div className="form-group">
-                <label className="form-label">Query Filter (Event Substring / Lucene):</label>
+                <label className="form-label" htmlFor="report-scope-query">Query Filter (Event Substring / Lucene):</label>
                 <input
+                  id="report-scope-query"
                   type="text"
                   className="input-field"
                   placeholder="e.g. event_type:process_creation OR powershell"
@@ -219,8 +220,9 @@ export const Reports: React.FC<ReportsPageProps> = ({ initialCaseId }) => {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Root Event Anchor UUID:</label>
+                <label className="form-label" htmlFor="report-scope-root-event">Root Event Anchor UUID:</label>
                 <input
+                  id="report-scope-root-event"
                   type="text"
                   className="input-field mono"
                   placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
@@ -229,8 +231,9 @@ export const Reports: React.FC<ReportsPageProps> = ({ initialCaseId }) => {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Time Window Start (UTC):</label>
+                <label className="form-label" htmlFor="report-scope-start">Time Window Start (UTC):</label>
                 <input
+                  id="report-scope-start"
                   type="datetime-local"
                   className="input-field"
                   value={timeWindowStart}
@@ -238,8 +241,9 @@ export const Reports: React.FC<ReportsPageProps> = ({ initialCaseId }) => {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Time Window End (UTC):</label>
+                <label className="form-label" htmlFor="report-scope-end">Time Window End (UTC):</label>
                 <input
+                  id="report-scope-end"
                   type="datetime-local"
                   className="input-field"
                   value={timeWindowEnd}

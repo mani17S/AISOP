@@ -158,7 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
               className="select-input"
               value={zone}
               onChange={(e) => setZone(e.target.value as DisplayZone)}
-              aria-label="Time zone used to display times"
+              aria-label="Times in (time zone used to display times)"
             >
               {ZONES.map((z) => (
                 <option key={z} value={z}>
@@ -182,6 +182,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
               className="select-input"
               value={globalRole}
               onChange={(e) => setRole(e.target.value as GlobalRole)}
+              aria-label="View as (UI preview role, does not change backend permissions)"
               title="Select role to preview client UI views. Backend authorization is enforced independently on all API requests."
             >
               <option value="security_admin">Security Admin</option>
@@ -223,8 +224,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
                 Keys are issued by the operator of this deployment. The key is kept for this browser tab only and is cleared when you close it.
               </div>
               <div className="form-group">
-                <label className="form-label">API key</label>
+                <label className="form-label" htmlFor="api-key-input">API key</label>
                 <input
+                  id="api-key-input"
                   type={showKey ? 'text' : 'password'}
                   className="input-field"
                   placeholder="Paste your API key"
@@ -238,7 +240,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
                   <input type="checkbox" checked={showKey} onChange={(e) => setShowKey(e.target.checked)} />
                   Show key
                 </label>
-                <div id="api-key-hint" role="status" style={{ marginTop: '8px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                <div id="api-key-hint" aria-live="off" style={{ marginTop: '8px', fontSize: '13px', color: 'var(--text-secondary)' }}>
                   {keyHint ?? (keyInput.trim() ? `${normalizeApiKey(keyInput).length} characters` : '')}
                 </div>
               </div>
