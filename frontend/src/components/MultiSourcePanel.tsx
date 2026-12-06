@@ -457,7 +457,7 @@ export const PrioritySection: React.FC<{ p?: IncidentPriority | null }> = ({ p }
       <span>score {p.score} of 100</span>
       <details style={{ marginTop: '4px' }}>
         <summary style={{ cursor: 'pointer' }}>Why this priority?</summary>
-        <ol style={{ margin: '6px 0 0 18px' }}>
+        <ol style={{ margin: '8px 0 0 20px' }}>
           {p.factors.map((f) => (
             <li key={f.factor}>
               {PRIORITY_FACTOR_LABEL[f.factor] ?? f.factor}: +{f.contribution}. {f.detail}{' '}
@@ -466,9 +466,9 @@ export const PrioritySection: React.FC<{ p?: IncidentPriority | null }> = ({ p }
           ))}
         </ol>
         {p.ti_band_cap_applied && (
-          <p style={{ margin: '6px 0 0' }}>Threat-intelligence context raised the score, but it may not lift the band to P1 on its own, so the band stays P2.</p>
+          <p style={{ margin: '8px 0 0' }}>Threat-intelligence context raised the score, but it may not lift the band to P1 on its own, so the band stays P2.</p>
         )}
-        <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+        <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)' }}>
           {p.statement} Analyst statements and AI output are not used. Rule version <span className="font-mono">{p.priority_version}</span>.
         </p>
       </details>

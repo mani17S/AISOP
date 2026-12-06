@@ -23,10 +23,15 @@ const accessibleName = (p: TriagePriority): string =>
 /** Compact table cell: band and score. */
 export const TriagePriorityBadge: React.FC<{ p?: TriagePriority | null }> = ({ p }) => {
   if (!p) {
-    return <span style={{ fontSize: '12px', color: 'var(--text-muted)' }} aria-label="Triage priority not available">-</span>;
+    return (
+      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+        <span className="visually-hidden">Triage priority not available</span>
+        <span aria-hidden="true">-</span>
+      </span>
+    );
   }
   return (
-    <span title={`${p.label}. Open the alert to see why.`}>
+    <span title={`${p.label}. Open the alert to see why.`} style={{ whiteSpace: 'nowrap' }}>
       <span className="visually-hidden">{accessibleName(p)}</span>
       <span aria-hidden="true">
         <span className="font-mono" style={{ border: '1px solid var(--border-color)', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>
@@ -44,15 +49,14 @@ export const TriagePrioritySection: React.FC<{ p?: TriagePriority | null }> = ({
     return <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>Triage priority is not available for this alert.</p>;
   }
   return (
-    <div role="group" aria-label="Triage priority before investigation">
-      <span>{p.label}: </span>
+    <div role="group" aria-label="Triage priority (before investigation)">
       <span className="font-mono" style={{ border: '1px solid var(--border-color)', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>
         {p.band}
       </span>{' '}
       <span>score {p.score} of {p.max_score}</span>
       <details style={{ marginTop: '4px' }}>
         <summary style={{ cursor: 'pointer' }}>Why this triage priority?</summary>
-        <ol style={{ margin: '6px 0 0 18px' }}>
+        <ol style={{ margin: '8px 0 0 20px' }}>
           {p.factors.map((f) => (
             <li key={f.factor}>
               {FACTOR_LABEL[f.factor] ?? f.factor}: +{f.contribution}. {f.detail}{' '}
@@ -61,9 +65,9 @@ export const TriagePrioritySection: React.FC<{ p?: TriagePriority | null }> = ({
           ))}
         </ol>
         {p.ti_band_cap_applied && (
-          <p style={{ margin: '6px 0 0' }}>Threat-intelligence context added points, but it may not change the band on its own, so the band is unchanged.</p>
+          <p style={{ margin: '8px 0 0' }}>Threat-intelligence context added points, but it may not change the band on its own, so the band is unchanged.</p>
         )}
-        <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+        <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)' }}>
           {p.statement} P1 needs an investigation: the highest score before investigation is {p.max_score}. Rule version{' '}
           <span className="font-mono">{p.priority_version}</span>.
         </p>

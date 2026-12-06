@@ -548,8 +548,7 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
           <table className="data-table alerts-table table-stack">
             <thead>
               <tr>
-                <th style={{ width: '112px' }}>Severity</th>
-                <th style={{ width: '96px' }} title="Computed from this alert alone, before investigation">Triage priority</th>
+                <th style={{ width: '128px' }} title="Severity reported by the source, and AISOP triage priority computed from this alert alone before investigation">Severity and triage priority</th>
                 <th>Alert and source ID</th>
                 <th style={{ width: '176px' }}>Category and adapter</th>
                 <th style={{ width: '96px' }}>MITRE ATT&CK</th>
@@ -562,13 +561,13 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
             <tbody>
               {alerts.map((alert) => (
                 <tr key={alert.id}>
-                  <td data-label="Severity">
-                    <span className={`badge ${getSeverityBadgeClass(alert.severity)}`}>
-                      {alert.severity}
-                    </span>
-                  </td>
-                  <td data-label="Triage priority">
-                    <TriagePriorityBadge p={alert.triage_priority} />
+                  <td data-label="Severity and triage priority">
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}>
+                      <span className={`badge ${getSeverityBadgeClass(alert.severity)}`}>
+                        {alert.severity}
+                      </span>
+                      <TriagePriorityBadge p={alert.triage_priority} />
+                    </div>
                   </td>
                   <td data-label="Alert">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
