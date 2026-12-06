@@ -150,7 +150,7 @@ export const RationalePanel: React.FC<{ r?: MultiSourceRationale }> = ({ r }) =>
             <h4 style={{ margin: '8px 0 4px' }}>What the status means</h4>
             <p style={{ margin: 0 }}>{r.status.meaning}</p>
             <ul style={{ margin: '4px 0 0 18px' }}>
-              <li>Model call: {r.status.model_call_permitted ? 'permitted by the check' : 'blocked by the check'} (run status: {r.status.llm_status}).</li>
+              <li>Model call: {r.status.model_call_permitted ? 'permitted by the check' : 'blocked by the check'} (run status: {aiStatusLabel(r.status.llm_status)}, <span className="font-mono">{r.status.llm_status}</span>).</li>
               <li>Deterministic report: {r.status.deterministic_report_available ? 'available' : 'not available'}.</li>
             </ul>
           </>
@@ -311,6 +311,41 @@ export const VerdictBanner: React.FC<{ s: MultiSourceSufficiency; title?: string
   );
 };
 
+/**
+ * Plain-language reading of a `fallback:<reason>` AI status: a short headline and what it means for the analyst.
+ * GuardrailRejected names the prompt-injection case only when the backend reported that guardrail rule.
+ * The raw status stays visible next to it as technical detail.
+ */
+export const fallbackExplanation = (status: string, violations: string[] = []): { headline: string; detail: string } => {
+  const reason = status.slice('fallback:'.length);
+  if (reason === 'GuardrailRejected') {
+    return {
+      headline: 'AI explanation withheld.',
+      detail: violations.includes('SEC-GR-PROMPT-INJECTION-SUSPECTED')
+        ? 'The evidence contains text that looks addressed to an AI model, so the AI answer was not used and the deterministic report is shown instead.'
+        : 'The AI answer did not pass the evidence checks, so it was not used and the deterministic report is shown instead.',
+    };
+  }
+  if (reason === 'LLMTimeoutError') {
+    return { headline: 'AI assistance was unavailable for this run.', detail: 'The model did not answer in time. No AI result was generated; what follows is the deterministic fallback.' };
+  }
+  if (reason === 'ResponseParsingError') {
+    return { headline: 'AI assistance was unavailable for this run.', detail: 'The model answer could not be read. No AI result was generated; what follows is the deterministic fallback.' };
+  }
+  return { headline: 'AI assistance was unavailable for this run.', detail: 'The model provider failed or returned invalid output. No AI result was generated; what follows is the deterministic fallback.' };
+};
+
+/** Short plain label for an AI run status, used where only a phrase fits. Unknown statuses are shown as received. */
+export const aiStatusLabel = (status: string): string => {
+  if (status === 'validated') return 'AI answer checked and shown';
+  if (status === 'abstained') return 'AI not run, evidence insufficient';
+  if (status === 'disabled') return 'AI disabled by configuration';
+  if (status === 'not_requested') return 'AI not requested';
+  if (status.startsWith('skipped:')) return 'AI not run, per-run limit reached';
+  if (status.startsWith('fallback:')) return `${fallbackExplanation(status).headline.replace(/\.$/, '')}, deterministic report shown`;
+  return status;
+};
+
 const groundingLabel = (grounding: string, category: string): string => {
   if (grounding === 'validated_reference' && category === 'observed_fact') return 'Cited and text-screened (legacy grounding)';
   if (grounding === 'contradicted') return 'Contradicted by evidence';
@@ -340,12 +375,14 @@ export const AiAnalysisBody: React.FC<{ inc: MultiSourceIncident }> = ({ inc }) 
           fallback, not AI output. The deterministic investigation above is complete and independent of AI.
         </p>
       )}
-      {inc.llm_status.startsWith('fallback:') && (
-        <p>
-          <strong>AI assistance was unavailable for this run</strong> (provider failure or invalid output). No AI result was generated; what follows is the
-          deterministic fallback. The deterministic investigation above is unaffected.
-        </p>
-      )}
+      {inc.llm_status.startsWith('fallback:') && (() => {
+        const f = fallbackExplanation(inc.llm_status, inc.llm.violations);
+        return (
+          <p>
+            <strong>{f.headline}</strong> {f.detail} The deterministic investigation above is unaffected.
+          </p>
+        );
+      })()}
       <p>
         Status: <span className="font-mono">{inc.llm_status}</span>; guardrail decision: <span className="font-mono">{inc.llm.decision}</span>.
         {LEGACY_GROUNDING_EXPLANATION} Each AI claim is shown with its separate assertion-verification line below.

@@ -41,7 +41,11 @@ async def main(force: bool, queries: list[str]) -> int:
         await session.commit()
     for r in results:
         print(f"{r.status:10s} {r.source_document}  chunks={r.total_chunks} ok={r.successful_chunks} dup={r.skipped_duplicates}")
-    failed = [r for r in results if r.status == "failed"]
+    for r in results:
+        if r.status == "refused":
+            for e in r.errors:
+                print(f"  refused: {e.error_message}")
+    failed = [r for r in results if r.status in ("failed", "refused")]
 
     retriever = KnowledgeRetriever()
     async with factory() as session:

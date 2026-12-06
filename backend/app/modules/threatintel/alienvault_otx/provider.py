@@ -137,7 +137,7 @@ class AlienVaultOTXProvider:
             pulses = pulse_info.get("pulses") or []
             if count < 0 or not isinstance(pulses, list):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, OverflowError):  # OverflowError: int(float('inf')) from hostile JSON
             return self._failure(request, otype, normalized, ThreatIntelLookupStatus.PROVIDER_FAILURE, "AlienVault OTX returned an unreadable response.")
 
         verdict = ThreatVerdict.SUSPICIOUS if count > 0 else ThreatVerdict.UNKNOWN

@@ -45,7 +45,7 @@ Item "https API health" ((Code "https://127.0.0.1:$HttpsPort/api/v1/health") -eq
 try {
   $ready = Invoke-RestMethod "http://127.0.0.1:$Port/api/v1/health/ready" -TimeoutSec 20
   $llm = $ready.checks.llm_provider
-  Item "AI provider is a local model" ($null -ne $llm -and $llm.status -eq "healthy") "model=$($llm.model) (Ollama on 127.0.0.1:11434)"
+  Item "AI provider is a local model" ($null -ne $llm -and $llm.status -eq "healthy" -and $llm.provider -eq "ollama") "provider=$($llm.provider) model=$($llm.model) (Ollama on 127.0.0.1:11434; the backend refuses a non-loopback Ollama URL unless explicitly allowed)"
 } catch { Item "backend readiness" $false "not reachable" }
 $listen = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @($Port, $HttpsPort, 3010, 5433, 11434) }
 $exposed = $listen | Where-Object { $_.LocalAddress -notin @("127.0.0.1", "::1") }

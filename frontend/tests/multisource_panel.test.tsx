@@ -16,7 +16,7 @@ import { StressTest } from '../src/components/StressTest';
 import { CaseVerdictSummary } from '../src/components/CaseVerdictSummary';
 import { VerdictHistory, explainChange } from '../src/components/VerdictHistory';
 import { DetectionRules, RuleReview } from '../src/components/DetectionRules';
-import { AiExplanationStep, AiResultSection, AiRunStatus, ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
+import { AiExplanationStep, AiResultSection, AiRunStatus, aiStatusLabel, fallbackExplanation,ClaimVerificationNote, MultiSourcePanel, MultiSourceResultView, ReviewStep, VerdictBanner, formatElapsed, reviewText } from '../src/components/MultiSourcePanel';
 import { runWithDeadline } from '../src/utils/deadline';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { EvidenceIntegrity } from '../src/components/EvidenceIntegrity';
@@ -424,6 +424,31 @@ describe('AI run is honest about time and keeps the deterministic result visible
     assert.ok(html.includes('AI-generated, not observed evidence'));
     assert.ok(html.includes('AI assistance was unavailable for this run') && html.includes('No AI result was generated'));
     assert.ok(html.includes('fallback:LLMConnectionError'));
+  });
+
+  it('explains each fallback reason calmly, including a guardrail rejection for suspected prompt injection', () => {
+    const injected = fallbackExplanation('fallback:GuardrailRejected', ['SEC-GR-PROMPT-INJECTION-SUSPECTED']);
+    assert.strictEqual(injected.headline, 'AI explanation withheld.');
+    assert.ok(injected.detail.includes('text that looks addressed to an AI model') && injected.detail.includes('deterministic report is shown'));
+    const ungrounded = fallbackExplanation('fallback:GuardrailRejected', ['SEC-GR-UNGROUNDED-NARRATIVE']);
+    assert.ok(ungrounded.detail.includes('did not pass the evidence checks') && !ungrounded.detail.includes('addressed to an AI model'));
+    assert.ok(fallbackExplanation('fallback:LLMTimeoutError').detail.includes('did not answer in time'));
+    assert.ok(fallbackExplanation('fallback:ResponseParsingError').detail.includes('could not be read'));
+    const other = fallbackExplanation('fallback:SomethingNew');
+    assert.strictEqual(other.headline, 'AI assistance was unavailable for this run.');
+    for (const s of ['fallback:GuardrailRejected', 'fallback:LLMTimeoutError', 'fallback:ResponseParsingError', 'fallback:SomethingNew']) {
+      const f = fallbackExplanation(s, ['SEC-GR-PROMPT-INJECTION-SUSPECTED']);
+      assert.ok(!/attack|danger|malicious|warning|!/i.test(f.headline + f.detail), s);   // calm wording
+    }
+    const d = withStatus('fallback:GuardrailRejected');
+    d.incidents[0] = { ...d.incidents[0], llm: { ...d.incidents[0].llm!, violations: ['SEC-GR-PROMPT-INJECTION-SUSPECTED'] } };
+    const html = render(<AiResultSection data={d} />);
+    assert.ok(html.includes('AI explanation withheld.') && html.includes('looks addressed to an AI model') && !html.includes('AI assistance was unavailable'));
+    assert.strictEqual(aiStatusLabel('fallback:GuardrailRejected'), 'AI explanation withheld, deterministic report shown');
+    assert.strictEqual(aiStatusLabel('validated'), 'AI answer checked and shown');
+    assert.strictEqual(aiStatusLabel('disabled'), 'AI disabled by configuration');
+    assert.strictEqual(aiStatusLabel('abstained'), 'AI not run, evidence insufficient');
+    assert.strictEqual(aiStatusLabel('fallback:Other'), 'AI assistance was unavailable for this run, deterministic report shown');
   });
 
   it('labels the stored deterministic result as the deterministic analysis', () => {

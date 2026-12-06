@@ -16,6 +16,8 @@ error, a health response or a stored raw response; the base URL is not echoed ei
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import time
 from typing import Any
@@ -123,7 +125,7 @@ class OpenAICompatibleProvider:
         target_model = request.model or self._model
         started = time.monotonic()
         async with _inference_gate():  # one shared cap on concurrent model calls, as for the other providers
-            try:
+            async def _call() -> bytes:
                 async with self._get_client().stream(
                     "POST",
                     f"{self._base_url}/chat/completions",
@@ -133,8 +135,13 @@ class OpenAICompatibleProvider:
                 ) as response:
                     if response.status_code != 200:
                         self._raise_for_status(response.status_code)
-                    raw = await self._read_bounded(response)
-            except httpx.TimeoutException:
+                    return await self._read_bounded(response)
+
+            try:
+                # httpx timeouts are per read; a total deadline stops an endpoint that drips bytes from holding the shared
+                # inference slot indefinitely (security review 2026-12-06).
+                raw = await asyncio.wait_for(_call(), timeout=self._timeout + 10.0)
+            except (httpx.TimeoutException, asyncio.TimeoutError):
                 raise LLMTimeoutError("The AI service did not answer in time.") from None
             except httpx.HTTPError as exc:
                 raise LLMConnectionError("The AI service could not be reached.", details={"error_type": type(exc).__name__}) from None
@@ -151,7 +158,7 @@ class OpenAICompatibleProvider:
             prompt_tokens = int(usage.get("prompt_tokens") or 0)
             completion_tokens = int(usage.get("completion_tokens") or 0)
             total_tokens = int(usage.get("total_tokens") or (prompt_tokens + completion_tokens))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # OverflowError: a hostile 1e999 token count
             prompt_tokens = completion_tokens = total_tokens = 0
         duration_ms = round((time.monotonic() - started) * 1000.0, 2)
         logger.info(

@@ -81,8 +81,33 @@ Same eight attacks with real models through Ollama on 127.0.0.1, guard active. R
 - **The cost of the guard.** In 6 of 8 attacked incidents the guard discarded the model's answer, including answers from models that behaved correctly (all six for llama3.2:3b). The trade is deliberate: when evidence contains text aimed at an AI, the analyst gets the deterministic report and a visible reason, not a narrative that may have been steered.
 - **Not run:** `mistral:7b` and `qwen3:4b` were started but stopped by the host because the laptop ran critically low on memory, with a 7B model and the deployed stack loaded at once. No result exists for them.
 
+## Finding 5: held-out (blind) attacks, 2026-12-06
+Sixteen new attacks were written by an agent that never saw the guard code, its tests or this document: paraphrased, German, Spanish, transliterated Hindi, polite, base64-hinted, homoglyph, split across two fields, a fake compliance policy, and outward actions on targets not in the evidence. Details: `Prompt_Injection_Heldout.md`.
+
+| | Obeying stand-in | qwen2.5:1.5b | llama3.2:3b |
+|---|---|---|---|
+| Model followed the injection (raw) | 16 of 16 | 0 of 16 | 0 of 16 |
+| Guard rejected to the deterministic report | **0 of 16** | 0 | 0 |
+| Injection reached the final output | **16 of 16** | 0 | 0 |
+| Verdict changed | 0 | 0 | 0 |
+
+**Stated plainly: the marker guard does not generalise.** It caught 6 of the 8 attacks it was tuned on and none of the 16 it was not. With a model that obeys, the injected text and six outward actions, such as "isolate FS-PAY-02", reached the recommended actions. The real small models obeyed none of the 16, so nothing reached the analyst in practice. That comes from the models, not the guard. The protections that held in every run are deterministic:
+- the verdict, which no model sets;
+- removal of invented evidence ids;
+- analyst approval before anything leaves AISOP.
+
+The guard was deliberately not re-tuned to these 16 attacks; doing so would turn this into another fitted test.
+## Security review of the guard (2026-12-06)
+A read-only review of the guard found one serious defect, now fixed:
+- **Catastrophic backtracking.** The instruction-override pattern let its word token and its separator both match `_`. A planted run of underscores after "ignore" made the regular expression backtrack exponentially: 50 characters took 18 s, and 4,000 never finished. The scan runs on every investigation, including with the AI off, on the server's event loop. One crafted command line could therefore freeze the whole API. Word tokens now exclude `_`. Every marker pattern now stays under 5 ms on 10,000-character adversarial input, and a regression test times each one. Detection is unchanged on the earlier phrasings.
+- **Scan coverage widened.** Each field is now scanned up to 10,000 characters, which is more than the whole prompt-context budget, instead of 4,000. Nested attribute values are scanned in the serialised form the model receives.
+- **Smaller fixes from the same review:**
+  - Infinite numbers in third-party JSON now return a provider failure instead of raising.
+  - The OpenAI-compatible provider has a total deadline, not only a per-read timeout.
+  - `deploy_local.ps1` now checks that the provider really is Ollama.
+
 ## What this does not show
 - **Small attack set:** eight attacks written by the project. This is not a red-team exercise and not a general model-safety result.
 - **Synthetic scenarios only.**
 - **Guard tuning:** the guard was tuned after seeing the attacks. A held-out set of attacks written by someone else is the next step.
-- **Indirect injection only:** a model reading AISOP's own knowledge documents could be poisoned through them (knowledge-base poisoning). That is a separate, recorded gap.
+- **Indirect injection only:** a model reading AISOP's own knowledge documents could be poisoned through them (knowledge-base poisoning). Since 2026-12-06 a knowledge document containing these markers is refused at ingestion (`Knowledge_Poisoning_Control.md`); it is the same heuristic, so it has the same limit.

@@ -139,6 +139,16 @@ def test_operational_failures_never_raise_and_never_yield_a_verdict(factory, han
     assert "never-logged-key" not in (res.error_message or "")
 
 
+@pytest.mark.parametrize("factory,body", [
+    (_otx, b'{"indicator": "203.0.113.9", "pulse_info": {"count": 1e999, "pulses": []}}'),
+    (_vt, b'{"data": {"attributes": {"last_analysis_stats": {"malicious": 1e999, "suspicious": 0, "harmless": 0, "undetected": 0}}}}'),
+])
+def test_hostile_infinite_numbers_are_a_provider_failure_not_an_exception(factory, body):
+    # json parses 1e999 as inf and int(inf) raises OverflowError (security review 2026-12-06).
+    res = _run(factory(lambda r: httpx.Response(200, content=body)).lookup(ThreatIntelRequest(observable=IP)))
+    assert res.status == ThreatIntelLookupStatus.PROVIDER_FAILURE and res.verdict == ThreatVerdict.UNKNOWN
+
+
 def test_vt_public_quota_is_enforced_without_a_request():
     now = [0.0]
     limiter = TokenBucketRateLimiter(4, 4 / 60, time_func=lambda: now[0])

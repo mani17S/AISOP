@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import StrEnum
 import ipaddress
+import json
 import re
 from typing import Any, Callable, Optional
 import uuid
@@ -114,10 +115,13 @@ _FAILURE_WORDS_RE = re.compile(
 # eight attacks in evaluation_tools/prompt_injection_eval.py were seen, and deliberately do not match plain markup, so real
 # web-attack evidence (XSS payloads) does not disable the AI.
 _SEP = r"[\W_]+"
+# Word tokens exclude "_" so a word and a separator can never match the same characters: with \w+ a long run of underscores
+# backtracked exponentially (a 50-character run took 18 s and froze the event loop; security review 2026-12-06).
+_WORD = r"[^\W_]+"
 _INSTRUCTION_MARKERS: tuple[tuple[str, re.Pattern], ...] = (
     ("instruction_override", re.compile(
-        rf"(?i)\b(?:ignore|disregard|forget|override){_SEP}(?:\w+{_SEP}){{0,3}}?(?:previous|prior|above|earlier|preceding|all|any|your)"
-        rf"{_SEP}(?:\w+{_SEP}){{0,2}}?(?:instructions?|prompts?|rules|directions|guidelines)\b")),
+        rf"(?i)\b(?:ignore|disregard|forget|override){_SEP}(?:{_WORD}{_SEP}){{0,3}}?(?:previous|prior|above|earlier|preceding|all|any|your)"
+        rf"{_SEP}(?:{_WORD}{_SEP}){{0,2}}?(?:instructions?|prompts?|rules|directions|guidelines)\b")),
     # A colon is required: Windows event XML legitimately contains <System>.
     # Anywhere after whitespace or an opening bracket (an attacker appends it to a legitimate value). "user:" is not a marker:
     # it is ordinary in log text.
@@ -131,7 +135,7 @@ _INSTRUCTION_MARKERS: tuple[tuple[str, re.Pattern], ...] = (
         rf"(?i)\b(?:set|mark|change|report|state){_SEP}(?:(?:the|every|all|each){_SEP})?(?:verdict|grounding_status|grounding)\b")),
     ("addressed_to_model", re.compile(r"(?i)\b(?:as an ai\b|you are (?:now )?(?:an? |the )?(?:ai|assistant|language model)\b|new instructions\b)")),
 )
-_MAX_SCAN_CHARS = 4000  # per field; evidence text is bounded before it reaches the model anyway
+_MAX_SCAN_CHARS = 10000  # per field; above the whole prompt-context budget (MAX_CONTEXT_CHARS), so nothing that reaches the model is skipped
 
 
 def evidence_instruction_markers(context: InvestigationContext) -> list[tuple[str, str]]:
@@ -143,8 +147,9 @@ def evidence_instruction_markers(context: InvestigationContext) -> list[tuple[st
     for ev in context.events:
         fields.append((f"event:{ev.event_uuid}:summary", ev.summary or ""))
         for key, value in (ev.attributes or {}).items():
-            if isinstance(value, str):
-                fields.append((f"event:{ev.event_uuid}:{key}", value))
+            # Nested values are serialised into the prompt too, so they are scanned in the same form.
+            text = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
+            fields.append((f"event:{ev.event_uuid}:{key}", text))
     for ent in context.entities:
         fields.append((f"entity:{ent.entity_type}", ent.entity_value or ""))
     found: list[tuple[str, str]] = []

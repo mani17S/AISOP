@@ -28,6 +28,7 @@ from app.models.knowledge import KnowledgeEmbedding
 from app.modules.ai.embeddings.embedder import OllamaEmbedder, get_embedder
 from app.modules.ai.knowledge.chunker import DocumentChunker
 from app.modules.ai.knowledge.loader import KnowledgeSourceLoader
+from app.modules.ai.knowledge.poisoning_guard import knowledge_instruction_markers
 from app.schemas.knowledge import (
     ChunkError,
     ChunkRecord,
@@ -109,6 +110,34 @@ class KnowledgeIngestionService:
 
         source_document = sections[0].source_document
         doc_version = sections[0].doc_version
+
+        # Step 1b: Knowledge-poisoning check, before any chunking, embedding or database change. A refused document is
+        # never indexed; if an earlier version is already indexed, it stays as it was (same as a failed ingestion).
+        markers = knowledge_instruction_markers(sections)
+        if markers:
+            logger.warning(
+                "Knowledge document refused: instruction-like text addressed to the model",
+                source_document=source_document,
+                markers=sorted({name for name, _ in markers}),
+            )
+            return IngestionResult(
+                source_document=source_document,
+                status="refused",
+                total_chunks=0,
+                successful_chunks=0,
+                skipped_duplicates=0,
+                superseded_chunks=0,
+                errors=[
+                    ChunkError(
+                        chunk_index=0,
+                        content_hash="",
+                        error_type="KnowledgePoisoningMarker",
+                        error_message=f"instruction marker '{name}' in section '{where[:120]}'",
+                    )
+                    for name, where in markers
+                ],
+                duration_ms=round((time.perf_counter() - start_time) * 1000.0, 2),
+            )
 
         logger.info(
             "Evaluating knowledge document for ingestion",

@@ -239,3 +239,23 @@ def test_health_probes_models_and_reports_instead_of_raising():
 
     unavailable = asyncio.run(_provider(down).health())
     assert unavailable.status == "unavailable" and unavailable.provider == "openai_compatible" and KEY not in unavailable.model_dump_json()
+
+def test_hostile_infinite_token_counts_do_not_raise():
+    body = b'{"choices": [{"message": {"role": "assistant", "content": "{\\"a\\": 1}"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1e999}}'
+    res = asyncio.run(_provider(lambda r: httpx.Response(200, content=body)).generate(_request()))
+    assert res.usage.total_tokens == 0
+
+
+def test_a_total_deadline_stops_an_endpoint_that_drips_bytes(monkeypatch):
+    # httpx timeouts are per read; the provider adds a total deadline (security review 2026-12-06).
+    from app.modules.ai.providers.openai_compatible import provider as module
+
+    async def _hang(*_a, **_k):
+        await asyncio.sleep(3600)
+
+    real_wait_for = asyncio.wait_for
+    monkeypatch.setattr(module.asyncio, "wait_for", lambda aw, timeout: real_wait_for(aw, 0.05))
+    p = _provider(lambda r: _ok())
+    monkeypatch.setattr(p, "_read_bounded", _hang)
+    with pytest.raises(LLMTimeoutError):
+        asyncio.run(p.generate(_request()))

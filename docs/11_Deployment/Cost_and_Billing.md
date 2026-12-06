@@ -10,9 +10,9 @@ The abstract claims "cost-effective deployment". This page states what costs mon
 | Laptop, OpenAI-compatible server on loopback (LM Studio, vLLM, llama.cpp) | any local model | No | Nothing |
 | Any cloud LLM (`cloudflare_workers_ai`, or `openai_compatible` with a remote URL) | provider's model | Possibly. It needs `LLM_ALLOW_EXTERNAL_PROVIDER=true`. Cloudflare has a daily cap (`CLOUDFLARE_AI_DAILY_NEURON_LIMIT`, default 9,000 of the 10,000 free neurons a day); the OpenAI-compatible provider has **no spending cap**, so the service's own billing applies | Prompts, including evidence text |
 | External threat intelligence (AbuseIPDB, OTX, VirusTotal) | none | Free API tiers exist; terms not read. Off by default, dual opt-in | Public indicators only (internal values are never sent) |
-| Public demo (`render.yaml`) | Cloudflare Workers AI, opt-in | Free tiers (Cloudflare Pages, Render free web service, free Postgres); whether going over a free allowance fails or is billed depends on the account plan: UNVERIFIED | Synthetic case text to Cloudflare |
+| Public demo (`render.yaml`) | none: AI switched off (`LLM_ENABLED=false`, owner decision 2026-12-05) | Free tiers (Cloudflare Pages, Render free web service, free Postgres); whether going over a free allowance fails or is billed depends on the account plan: UNVERIFIED | Nothing to a model provider |
 
-**Zero-billing configuration:** AI off, or AI on with a local Ollama model. Both are the documented local setup (`docs/11_Deployment/Local_Setup.md`). For a demo with zero billing risk, the hosted service can run with `LLM_ENABLED=false`. This is an owner decision and has not been changed.
+**Zero-billing configuration:** AI off, or AI on with a local Ollama model. Both are the documented local setup (`docs/11_Deployment/Local_Setup.md`). The hosted configuration now runs with `LLM_ENABLED=false` and `LLM_ALLOW_EXTERNAL_PROVIDER=false` (owner decision 2026-12-05), so it cannot call a billed model. The full local deployment, with a local model, is one command: `scripts/deploy_local.ps1`.
 
 ## Measured resources
 All figures come from one laptop: CPU, plus an RTX 3050 laptop GPU with 4 GB for the models. Single runs.

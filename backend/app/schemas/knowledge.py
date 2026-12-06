@@ -97,7 +97,7 @@ class IngestionResult(BaseModel):
     )
     status: str = Field(
         default="success",
-        description="Ingestion outcome status: 'success', 'unchanged', or 'failed'.",
+        description="Ingestion outcome status: 'success', 'unchanged', 'failed', or 'refused' (knowledge-poisoning check).",
     )
     total_chunks: int = Field(
         ge=0,

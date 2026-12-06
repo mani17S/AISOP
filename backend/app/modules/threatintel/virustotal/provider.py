@@ -147,7 +147,7 @@ class VirusTotalProvider:
             stats = {k: int(raw_stats.get(k, 0)) for k in _STAT_KEYS}
             if any(v < 0 for v in stats.values()):
                 raise ValueError
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):  # OverflowError: int(float('inf'))
             return self._failure(request, otype, normalized, ThreatIntelLookupStatus.PROVIDER_FAILURE, "VirusTotal returned an unreadable response.")
 
         # Only integer counts are kept. Free-text fields (names, whois, comments, engine results) are never stored.
