@@ -9,6 +9,10 @@ Written 2026-11-21. Everything here is a limit of the current prototype, stated 
 - *RAG:* retrieval is measured (`docs/10_Research/RAG_Retrieval_Evaluation.md`, `RAG_Abstention_Study.md`); unanswerable questions still receive chunks.
 - *Prompt injection:* a real-model harness now exists (`backend/evaluation_tools/prompt_injection_eval.py`); with a guard against instruction-like evidence; results for qwen2.5:1.5b and llama3.2:3b in `docs/06_AI/Prompt_Injection_Evaluation.md` (0 of 8 injections reached the final output for either).
 
+**Update 2026-12-06.**
+- *Prompt injection, held-out:* on 16 blind attacks the guard caught 0 of 16 with a stand-in model that obeys every instruction (`docs/06_AI/Prompt_Injection_Heldout.md`); the real qwen2.5:1.5b and llama3.2:3b obeyed none. Knowledge documents containing injection markers are refused at ingest (`Knowledge_Poisoning_Control.md`), with the same heuristic limit.
+- *Hosted demo:* `render.yaml` runs with `LLM_ENABLED=false` since 2026-12-05 (zero billing); the local deployment is `scripts/deploy_local.ps1`.
+
 Items marked (logged) are supported by a saved log; the others come from reading the source.
 
 ## Evidence and data

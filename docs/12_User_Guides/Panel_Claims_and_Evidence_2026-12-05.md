@@ -202,7 +202,7 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 - **Deterministic re-ranker.** BM25 + RRF, pure Python, no model and no network call, works with the LLM disabled (`RAG_Retrieval_Evaluation.md`).
 - **Source control and atomic re-indexing.** Path traversal blocked, Markdown-only whitelist, content hash per chunk, 768-dimension check, old chunks kept unless new ones succeed (`Security_Parameters_2026-12-05.md`).
 
-**Limit:** no similarity threshold in production (`min_similarity` 0.0), so unanswerable questions still bring five chunks; on the independent set no single threshold separates the groups. Small corpus, question sets written by language models, not analysts. Knowledge-base poisoning is a recorded GAP.
+**Limit:** no similarity threshold in production (`min_similarity` 0.0), so unanswerable questions still bring five chunks; on the independent set no single threshold separates the groups. Small corpus, question sets written by language models, not analysts. Knowledge-base poisoning: since 2026-12-06 a knowledge document with injection markers is refused at ingest (`docs/06_AI/Knowledge_Poisoning_Control.md`); it is the same marker heuristic as the evidence guard, so it has the same limit.
 **If challenged:** "Retrieval finds the right document in the top three on both question sets; its real weakness is that it does not know when the knowledge base has no answer, and that is recorded as an open gap rather than hidden by a fitted threshold."
 
 ---
@@ -222,7 +222,7 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 - **One gate before any model call.** `evaluate_sufficiency` and `GatedGenerator` (`backend/app/modules/ai/guardrails/sufficiency_gate.py`, `gated_generation.py`) are the only route to a model; an insufficient incident never reaches the provider. The test `test_sufficiency_gated_generation.py::test_no_unguarded_model_generate_call_in_production_tree` fails if production code calls a model's generate outside the gate.
 - **Prompt injection measured and guarded** (`docs/06_AI/Prompt_Injection_Evaluation.md`, 2026-12-05). Eight attacks were planted in evidence fields. With real local models, **0 of 8 reached the analyst** for qwen2.5:1.5b, which obeyed 3 in its raw answer, and for llama3.2:3b. The guard `SEC-GR-PROMPT-INJECTION-SUSPECTED` sends an incident whose evidence speaks to an AI to the deterministic report. It fired on 0 of 3,313 incidents in 80 public captures. It is a heuristic written after seeing the attacks. A blind held-out set of 16 new attacks (2026-12-06, `Prompt_Injection_Heldout.md`) shows its limit plainly. With a model that obeys every instruction, the guard caught **0 of 16** and the injected text reached the output. The real qwen2.5:1.5b and llama3.2:3b obeyed none of the 16. What held in every run: the deterministic verdict, the removal of invented evidence ids, and analyst approval before anything leaves AISOP.
 - **No silent fallback between providers.** Registering a provider never activates it, and there is no fallback from one provider to another (`manager.py`).
-- **Evidence for the gate itself** (`Evaluation.md`): against the owner's development labels (67 synthetic cases), false-SUFFICIENT rate AISOP **15.4%** (Wilson 95% 8.6 to 26.1) vs naive baselines 41.5% and 33.8%; on 2,250 generated cases the gate's false-sufficient rate was 0.000 vs 0.835 for the naive arm. The document states the limits: synthetic, author-built cases; only 2 cases labelled SUFFICIENT; gate accuracy against the labels 49.3%; held-out split never run; the generated benchmark shares the gate's specification. ADR-008 (the gate) is still PROPOSED in the ADR index.
+- **Evidence for the gate itself** (`Evaluation.md`): against the owner's development labels (67 synthetic cases), false-SUFFICIENT rate AISOP **15.4%** (Wilson 95% 8.6 to 26.1) vs naive baselines 41.5% and 33.8%; on 2,250 generated cases the gate's false-sufficient rate was 0.000 vs 0.835 for the naive arm. The document states the limits: synthetic, author-built cases; only 2 cases labelled SUFFICIENT; gate accuracy against the labels 49.3%; held-out split never run; the generated benchmark shares the gate's specification. ADR-008 (the gate) was approved by the owner on 2026-12-06.
 
 **Limit:** the interface is general; three concrete providers exist (Ollama, Cloudflare, OpenAI-compatible; C9, C10), and only the first two have been run against a live model.
 **If challenged:** "Any provider that satisfies one small protocol can be registered and checked with the contract script; every provider sits behind the same evidence gate and claim checker."
@@ -254,7 +254,7 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 ## C10. Cloud-based LLMs through the common interface
 
 **Where**
-- `backend/app/modules/ai/providers/cloudflare/provider.py`, registered as `cloudflare_workers_ai` in `manager.py`; ADR-016; `docs/06_AI/Hosted_AI.md`; enabled in `render.yaml` (`LLM_PROVIDER: cloudflare_workers_ai`, `LLM_ALLOW_EXTERNAL_PROVIDER: "true"`).
+- `backend/app/modules/ai/providers/cloudflare/provider.py`, registered as `cloudflare_workers_ai` in `manager.py`; ADR-016; `docs/06_AI/Hosted_AI.md`; selected in `render.yaml` (`LLM_PROVIDER: cloudflare_workers_ai`) but switched off since 2026-12-05 (`LLM_ENABLED: "false"`, `LLM_ALLOW_EXTERNAL_PROVIDER: "false"`, owner zero-billing decision); run live once on 2026-11-23.
 - OpenAI-compatible provider (added 2026-12-05): `backend/app/modules/ai/providers/openai_compatible/provider.py`, registered as `openai_compatible`. One implementation of the `/v1/chat/completions` API, which OpenAI and many other services and local servers (LM Studio, vLLM, llama.cpp server) speak. A loopback URL counts as local; any other host needs `LLM_ALLOW_EXTERNAL_PROVIDER=true` and https. Response capped at 2 MiB.
 - `backend/app/modules/ai/providers/openai/client.py`, `anthropic/client.py`, `gemini/client.py` are still **empty files (0 bytes)**: placeholders, not providers.
 
@@ -314,7 +314,7 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 - The pseudonymised copy replaces users, hosts and internal addresses with stable labels and keeps threat indicators; the mapping is never stored; the module says itself that this is pseudonymisation, not anonymisation (`pseudonymize.py`).
 - A configured API key never enables an external source (`registry.py`).
 
-**Limit:** no retention or deletion policy for evidence, cases or reports (security events only are purged after 30 days); the append-only audit log cannot be purged without breaking its integrity, and no decision on that is recorded; encryption at rest, MFA and row-level security are listed as GAPs (`Security_Parameters_2026-12-05.md`); the hosted demo sends prompts, including evidence text, to Cloudflare (`render.yaml` comment), which is why it holds synthetic data only.
+**Limit:** no retention or deletion policy for evidence, cases or reports (security events only are purged after 30 days); the append-only audit log cannot be purged without breaking its integrity, and no decision on that is recorded; encryption at rest, MFA and row-level security are listed as GAPs (`Security_Parameters_2026-12-05.md`); with the Cloudflare option switched on, prompts including evidence text go to Cloudflare, which is why the hosted demo holds synthetic data only (switched off in `render.yaml` since 2026-12-05).
 **If challenged:** "By default no data leaves the machine: the model is local, external AI and threat-intelligence lookups each need an explicit opt-in, and the hosted demo uses synthetic data; encryption at rest and MFA are open gaps I list myself."
 
 ---
@@ -420,7 +420,7 @@ Analyst-time study: `[to be filled: only if a timed study with analysts is run; 
 
 These were seen while preparing this page and are not changed by it:
 1. ~~The ADR index listed ADR-012 as PROPOSED.~~ Index corrected 2026-12-05 to match the ADR file (APPROVED 2026-12-02).
-2. ADR-008 (the evidence-sufficiency gate, the core idea) is still PROPOSED in the index, although implemented and tested.
+2. ~~ADR-008 (the evidence-sufficiency gate, the core idea) is still PROPOSED in the index, although implemented and tested.~~ Approved by the owner 2026-12-06; index updated.
 3. ~~Stale `Limitations.md`.~~ A dated correction block was added on 2026-12-05. Original text: `docs/06_AI/Limitations.md` (last changed 2026-11-25) says only local Ollama exists and no hosted provider was written, that TI is not applied in the multi-source investigation, and that the model benchmark has 0 of 19 captured; later documents (`Hosted_AI.md`, `Evaluation.md`) supersede the first and third points.
 4. ~~`docs/07_Security/Data_Privacy.md` is an empty file.~~ Written 2026-12-05.
 5. ~~OTX and VirusTotal marked implemented while uncommitted.~~ Implemented and tested offline 2026-12-05.

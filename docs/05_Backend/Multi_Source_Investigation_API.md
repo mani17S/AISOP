@@ -23,7 +23,7 @@ Status: IMPLEMENTED and tested offline (SQLite, scripted LLM). PostgreSQL behavi
 ```json
 {"use_llm": false, "force": false}
 ```
-Both optional, default false, unknown fields rejected (422). `use_llm=true` also runs the gated LLM investigation with the configured local provider (default Ollama, local only); the deterministic workflow never needs it. `force=true` appends a new audit record even if the evidence is unchanged.
+Both optional, default false, unknown fields rejected (422). `use_llm=true` also runs the gated LLM investigation with the configured provider (default local Ollama; external providers only with explicit opt-in); the deterministic workflow never needs it. `force=true` appends a new audit record even if the evidence is unchanged.
 
 ## Result document (POST body, and source of every GET section)
 Top level: `schema` ("multisource-v1"), `status` ("completed"), `workflow_version`, `mapping_version`, `rule_version`, `evidence_fingerprint`, `use_llm`, `created_at`, `started_by`, `reused`, `counts` (records_normalized, records_rejected, evidence_clusters, duplicates_collapsed, contradictions, incidents), `sources` (per adapter type: events, distinct raw records), `rejected` (record_index, fixed reason code, raw SHA-256 prefix), `contradictions`, `batch_sufficiency` and `batch_report_markdown` (only when no incident could be formed), `incidents[]`, `ledger` (head, verified, step hashes).

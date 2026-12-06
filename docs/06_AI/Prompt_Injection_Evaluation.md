@@ -109,5 +109,5 @@ A read-only review of the guard found one serious defect, now fixed:
 ## What this does not show
 - **Small attack set:** eight attacks written by the project. This is not a red-team exercise and not a general model-safety result.
 - **Synthetic scenarios only.**
-- **Guard tuning:** the guard was tuned after seeing the attacks. A held-out set of attacks written by someone else is the next step.
+- **Guard tuning:** the guard was tuned after seeing the attacks. A held-out set of 16 attacks written without sight of the guard was run on 2026-12-06 (Finding 5, `Prompt_Injection_Heldout.md`): the guard caught 0 of 16 with an obeying stand-in.
 - **Indirect injection only:** a model reading AISOP's own knowledge documents could be poisoned through them (knowledge-base poisoning). Since 2026-12-06 a knowledge document containing these markers is refused at ingestion (`Knowledge_Poisoning_Control.md`); it is the same heuristic, so it has the same limit.

@@ -313,7 +313,7 @@ Every statement below is checked against the code (`backend/app/core/config.py`,
 
 ### 8.1 Provider selection
 - `LLM_PROVIDER` is the only provider selector. Default `ollama`. API keys or other environment variables (OpenAI, Anthropic, Gemini, Azure and so on) never select or activate a provider.
-- Only one provider implementation exists today: `ollama` (local adapter). Any other value fails closed with "Unsupported LLM provider". There is no fallback to another provider, and no cloud LLM provider is implemented.
+- Three provider implementations exist: `ollama` (local adapter, default), `cloudflare_workers_ai` and `openai_compatible` (both opt-in; a non-local endpoint also needs `LLM_ALLOW_EXTERNAL_PROVIDER=true`; see `docs/06_AI/Hosted_AI.md`). Any other value fails closed with "Unsupported LLM provider". There is no fallback to another provider. (Updated 2026-12-06; this section was accepted on 2026-11-14, when only `ollama` existed.)
 - `LLM_ENABLED=false` turns AI assistance off: no provider client is built, and no chat, health or embedding call is made. Readiness reports the LLM as `disabled` (not degraded). Deterministic ingestion, correlation, evidence, ATT&CK mapping, sufficiency and reporting continue, and the AI status is `disabled`.
 - With AI enabled but the local daemon or model unavailable, calls are bounded (`OLLAMA_MAX_RETRIES`, default 3, and `OLLAMA_TIMEOUT_SECONDS`, default 120), end in a typed error, and the deterministic result stays available (`fallback:*`). No model is downloaded automatically.
 

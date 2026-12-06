@@ -12,11 +12,11 @@ flowchart TD
   A --> E[("Evidence store, PostgreSQL 17<br/>raw payload + SHA-256, events, entities, cases, audit<br/>IMPLEMENTED, 34 PG tests passed")]
   E --> C["Deterministic core: observations, correlation, duplicate collapse,<br/>timeline, 13 ATT&CK rules, ONE sufficiency gate<br/>IMPLEMENTED [modules/correlation, evidence_domains, ai/guardrails]"]
   C --> R["Deterministic report<br/>IMPLEMENTED [ai/reporting/synthesizer.py]"]
-  C -->|"only if the gate allows"| L["Optional local model (Ollama, one provider) + claim verification<br/>IMPLEMENTED, small model, on demand [ai/llm, ai/guardrails]"]
+  C -->|"only if the gate allows"| L["Optional model (local Ollama by default; opt-in Cloudflare or OpenAI-compatible) + claim verification<br/>IMPLEMENTED, small model, on demand [ai/llm, ai/guardrails]"]
   L --> R
   R --> U["Analyst workbench (React)<br/>IMPLEMENTED"]
   K[("pgvector knowledge base (RAG)<br/>PARTIAL: case synthesis with a query filter only, corpus uncommitted")] -.-> L
-  T["Threat intelligence (offline feeds, shield)<br/>PARTIAL: not applied in the investigation"] -.-> C
+  T["Threat intelligence (offline feeds, shield)<br/>PARTIAL: attached to the multi-source investigation as context only"] -.-> C
   AP["Lead review record of the investigation<br/>PARTIAL: multi-source export gated on approval; case-synthesis reports not gated"] -.-> U
   D["Detection engineering (Sigma)<br/>PLANNED: empty files"] -.-> U
   N["Native Suricata EVE source<br/>IMPLEMENTED: file conversion, synthetic-tested; alert, dns, flow only"] -.-> A
