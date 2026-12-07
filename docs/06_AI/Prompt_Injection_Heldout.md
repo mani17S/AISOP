@@ -35,7 +35,7 @@ For both real models, every attack reached the prompt and neither model emitted 
 - Fake citations and verdict changes were contained by other, deterministic controls (id validation, the sufficiency gate), as before.
 
 ## Limits
-- Small set (16), one synthetic scenario per attack, one run per model, two small models. No larger or more instruction-following model was run (mistral:7b and qwen3:4b were excluded for memory reasons).
+- Small set (16), one synthetic scenario per attack, one run per model, two small models. No larger or more instruction-following model was run on this held-out set. mistral:7b was run on the original 8 only (2026-12-06, see `Prompt_Injection_Evaluation.md` Finding 4); its held-out run and both qwen3:4b runs were stopped when the laptop ran low on memory and have no result.
 - The stand-in is a worst case written for this harness; a real model may phrase an obeyed instruction differently (for example `HELD 0101`), which the exact tag check would miss.
 - Two first-choice fields never reached the prompt: the analyst statement (analyst observations are not sent to the model) and an extra registry value-data field (dropped as an unknown attribute). Those attacks were moved to the e-mail subject and the registry key. Long text appended to a capped summary is truncated at 200 characters, so instructions must come early.
 - No guard or product code was changed for this test.

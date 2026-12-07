@@ -1,5 +1,7 @@
 # Stage 5 LLM Security Report
 
+> **Later results (2026-12-05/06):** real local models were tested for prompt injection after this report. See `Prompt_Injection_Evaluation.md` (original 8 attacks: qwen2.5:1.5b, llama3.2:3b, mistral:7b) and `Prompt_Injection_Heldout.md` (16 blind attacks). The UNVERIFIED rows below describe the state on 2026-11-12 and are kept as history.
+
 Date 2026-11-12. Every model interaction in this stage used a **scripted provider** (deterministic, call-counting, or deliberately hostile/garbage). No real model, cloud API, download or inference was run. **Scripted-provider success is not evidence of real-model quality or real-model injection resistance: those are UNVERIFIED.**
 
 ## 1. Provider abstraction and gate enforcement (IMPLEMENTED)

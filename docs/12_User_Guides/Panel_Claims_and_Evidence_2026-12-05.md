@@ -8,14 +8,14 @@ Rules used to write this page:
 - Anything that could not be checked is marked UNVERIFIED. Measurements still to come are marked `[to be filled: ...]`.
 - Status words: **IMPLEMENTED+TESTED** (code exists and unit tests for it passed on 2026-12-05), **IMPLEMENTED** (code exists, no specific test or measurement cited), **PARTIAL** (part of the claim is built or measured, part is not), **NOT MEASURED** (the claim needs a measurement that has not been made).
 
-Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\python.exe -m pytest <files> -q`): 34 unit test files named below, **629 passed, 0 failed**. The full backend unit suite (4,271 tests) is reported as passed in the 2026-12-05 gate run in `docs/07_Security/Security_Parameters_2026-12-05.md`; that full run was not repeated for this page.
+Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\python.exe -m pytest <files> -q`): 34 unit test files named below, **629 passed, 0 failed**. Latest full gate (HEAD `8b209e8`, 2026-12-06): backend unit suite 4,812 passed; integration 85 passed (`-m "not postgres and not ollama"`); frontend 356 tests passed, typecheck and build clean.
 
 ## The abstract, split into claims
 
 | # | Claim (abstract wording) | Status |
 |---|---|---|
 | C1 | Supports SOC analysts during incident investigation | IMPLEMENTED+TESTED (no analyst study) |
-| C2 | Ingests prioritized security alerts | IMPLEMENTED+TESTED (ingestion keeps upstream severity; AISOP adds its own deterministic incident priority, ADR-022, 2026-12-06) |
+| C2 | Ingests prioritized security alerts | IMPLEMENTED+TESTED (ingestion keeps upstream severity; AISOP adds its own deterministic priority: per investigated incident, `prio-v1`, ADR-022; per queue alert before investigation, `triage-v1`, ADR-024, capped at 70 so no queue alert reaches P1; 2026-12-06) |
 | C3 | Extracts indicators of compromise (IOCs) | IMPLEMENTED+TESTED |
 | C4 | Enriches them with threat intelligence | IMPLEMENTED+TESTED (local feeds, all three paths); coverage NOT MEASURED |
 | C5 | Maps attacker behaviour to MITRE ATT&CK | IMPLEMENTED+TESTED, measured (recall is low) |
@@ -67,7 +67,7 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 - Earlier two-file test on the same source: 0 of 377 records accepted before four adapter edits, 377 of 377 after (same document).
 - Second real source: Loghub OpenSSH sample, 2,000 of 2,000 records accepted, every timestamp flagged as year-assumed (same document).
 
-**Status:** IMPLEMENTED+TESTED for ingestion. PARTIAL for "prioritized": the adapters keep the vendor's severity (for example `generic_siem_adapter.py` reads `severity`, `urgency` or `priority`) and the alert query can filter by severity, and, since 2026-12-06, AISOP also computes its own priority for each investigated incident (ADR-022, `prio-v1`, `backend/app/modules/correlation/priority.py`, tests `test_incident_priority.py`). It is a 0-100 score and a band P1 to P4, built from:
+**Status:** IMPLEMENTED+TESTED for ingestion. MET for "prioritized" since 2026-12-06 (ADR-022 per incident, ADR-024 per queue alert): the adapters keep the vendor's severity (for example `generic_siem_adapter.py` reads `severity`, `urgency` or `priority`) and the alert query can filter by severity, and, since 2026-12-06, AISOP also computes its own priority for each investigated incident (ADR-022, `prio-v1`, `backend/app/modules/correlation/priority.py`, tests `test_incident_priority.py`). It is a 0-100 score and a band P1 to P4, built from:
 - the upstream severity;
 - the sufficiency verdict;
 - the highest ATT&CK tactic from rule-derived mappings;
@@ -77,7 +77,7 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 Every factor is shown with its contribution. Analyst statements and AI output are never used, and the priority never changes the verdict, the mapping or any gate. Demo scenario 01 scores 90 (P1); the single uncorroborated alert (scenario 06) scores 28 (P3). Limits:
 - the weights are expert-set, not calibrated on labelled data;
 - no asset-criticality inventory exists;
-- single alerts in the queue are not scored before an investigation runs.
+- single alerts in the queue get a separate, clearly labelled triage score (`triage-v1`, ADR-024, `backend/app/modules/correlation/triage_priority.py`), computed at read time and never stored; it is capped at 70, so a queue alert is P2 at most until an investigation adds evidence, and threat intelligence never changes its band.
 
 **Beyond the abstract**
 - **Nothing is invented at ingest.** A record with no usable time is rejected, not guessed; a syslog line with no year needs an explicit `--year` and every record is marked `year_assumed` (`backend/scripts/syslog_to_records.py`, described in `Real_Format_Ingestion_Result.md`). Test: `test_alert_adapters_no_invented_values.py`.

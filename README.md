@@ -12,7 +12,7 @@ AISOP (AI-Assisted Security Operations Platform) is an on-premises, local-first 
 ### Core Architectural Principles:
 1. **Deterministic Processing Precedes AI Reasoning:** Raw security telemetry is cryptographically hashed (SHA-256), deduplicated, normalized, and stored in relational schemas *before* any language model is invoked. AI never touches raw, unvalidated network streams directly.
 2. **Epistemic Partitioning & Mandatory Human-in-the-Loop Review:** AI-generated conclusions, MITRE ATT&CK technique classifications, and remediation proposals are strictly separated from verified forensic facts. The platform operates exclusively in an advisory capacity: **zero autonomous containment, zero automatic blocking, and zero destructive tooling.** Every investigation action and report requires explicit review and approval by a human security analyst.
-3. **Local-First Privacy at ₹0 Cloud Cost:** All LLM inference (`llama3.1:8b`, `qwen3:4b`), semantic embeddings (`nomic-embed-text`), vector similarity searches, and telemetry databases run entirely within local workstation or container boundaries. Sensitive host observables, internal IP addresses, and forensic artifacts are never transmitted to external cloud APIs.
+3. **Local-First Privacy at ₹0 Cloud Cost:** All LLM inference (default `qwen2.5:1.5b` through local Ollama; `llama3.2:3b`, `mistral:7b` and `qwen3:4b` are selectable; hosted AI is switched off), semantic embeddings (`nomic-embed-text`), vector similarity searches, and telemetry databases run entirely within local workstation or container boundaries. Sensitive host observables, internal IP addresses, and forensic artifacts are never transmitted to external cloud APIs.
 
 > [!WARNING]
 > **Operational Scope Disclosure:**
@@ -58,7 +58,7 @@ To maintain engineering integrity, AISOP explicitly distinguishes between verifi
 | **Ingress Rate Limiting** | **Implemented & Verified** | In-memory token-bucket rate limiter (`RateLimitMiddleware`) with trusted-proxy IP resolution. |
 | **Security Headers** | **Implemented & Verified** | `SecurityHeadersMiddleware` injects CSP (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, and conditional HSTS. |
 | **Deep Readiness Probe** | **Implemented & Verified** | `GET /api/v1/health/ready` validates PostgreSQL relational reachability, `pgvector` extension catalog presence, schema availability, and 768-dim vector compatibility. |
-| **Analyst Web UI** | **Implemented & Verified** | React 18 + TypeScript + Vite SPA (`frontend/`; hand-written stylesheet and self-hosted fonts, no CSS framework and no icon library): Alerts triage dashboard, 6-area Investigation Workspace, multi-source investigation panel with an optional on-demand AI explanation step, and 4-tab Report Viewer. 201 frontend tests pass (2026-11-21 run). Not yet walked end to end in a browser by the full automated walk. |
+| **Analyst Web UI** | **Implemented & Verified** | React 18 + TypeScript + Vite SPA (`frontend/`; hand-written stylesheet and self-hosted fonts, no CSS framework and no icon library): Alerts triage dashboard, 6-area Investigation Workspace, multi-source investigation panel with an optional on-demand AI explanation step, and 4-tab Report Viewer. 356 frontend tests pass (2026-12-06 run). Not yet walked end to end in a browser by the full automated walk. |
 | **Role-Tailored Reporting** | **Implemented & Verified** | Deterministic synthesizer generating Executive, Technical, and Detection Playbook briefs with Markdown export. |
 | **Automated CI/CD Pipeline** | **Implemented & Verified** | GitHub Actions workflow (`.github/workflows/ci.yml`) for offline backend tests, frontend build/typecheck/tests, and `pip-audit`. |
 | **Database Backup Script** | **Implemented & Verified** | PowerShell utility (`scripts/backup_postgres.ps1`) using `pg_dump -Fc` with SHA-256 sidecars and JSON audit metadata. 12 mock unit tests pass. |
@@ -115,7 +115,7 @@ flowchart TD
 
     subgraph "AI Investigation & Synthesis (Local Port 11434)"
         DB & TI --> Context["InvestigationContextBuilder<br/>(XML Escaped Boundaries)"]
-        Context --> Ollama["Ollama LLM Provider<br/>(llama3.1:8b / qwen3:4b)"]
+        Context --> Ollama["Ollama LLM Provider<br/>(qwen2.5:1.5b default)"]
         Knowledge <--> Embedder["OllamaEmbedder<br/>(nomic-embed-text 768d)"]
         Ollama --> Guardrails["3-Tier Epistemic Guardrails<br/>(Schema, Length, Claim Audit)"]
     end
@@ -132,7 +132,7 @@ flowchart TD
 
 - **Backend Runtime:** Python 3.12, FastAPI, Pydantic v2, Uvicorn.
 - **Database & Object Relational Mapping:** PostgreSQL 17 with `pgvector` 0.8.x extension, SQLAlchemy 2.0 (async), `psycopg` 3.x async driver, Alembic migrations.
-- **Local Language Models:** Ollama daemon (Windows native / localhost:11434), `llama3.1:8b`, `qwen3:4b`, `nomic-embed-text` (768 dimensions).
+- **Local Language Models:** Ollama daemon (Windows native / localhost:11434), `qwen2.5:1.5b` (default), `llama3.2:3b`, `mistral:7b`, `qwen3:4b`, `nomic-embed-text` (768 dimensions).
 - **Frontend Workbench:** React 18, TypeScript, Vite, self-hosted IBM Plex Sans and JetBrains Mono fonts (`@fontsource`; the Geist and Newsreader packages are installed but no longer loaded), Node's built-in test runner with esbuild and jsdom. No Tailwind and no icon library.
 - **Package & Environment Management:** `uv` (fast Python package installer & resolver), npm / Node.js 24.
 - **Defensive Tooling:** Custom token bucket rate limiter, Loguru structured logging, Pytest, `pip-audit`.
@@ -161,7 +161,7 @@ D:\AISOP
 │   │   └── services/                  # Ingestion, case management, investigation synthesis
 │   └── tests/
 │       ├── conftest.py                # Isolated in-memory SQLite fixtures & fail-closed PostgreSQL guard
-│       ├── unit/                      # offline unit tests (3,166 passed, 1 skipped on the last recorded run)
+│       ├── unit/                      # offline unit tests (4,812 passed on the 2026-12-06 run)
 │       └── integration/               # offline integration tests (85 passed) and PostgreSQL-marked tests (34 passed, 1 skipped on a disposable database)
 ├── frontend/
 │   ├── src/
@@ -224,7 +224,7 @@ Copy-Item .env.example .env
 Inspect `.env` to verify key defaults:
 - `DATABASE_URL=postgresql+psycopg://aisop:aisop@localhost:5433/aisop_dev`
 - `OLLAMA_BASE_URL=http://localhost:11434`
-- `OLLAMA_MODEL=llama3.1:8b` *(or `qwen3:4b`)*
+- `OLLAMA_MODEL=qwen2.5:1.5b` *(the demo default; `llama3.2:3b`, `mistral:7b` or `qwen3:4b` also work; the code default in `backend/app/core/config.py` is `llama3.1:8b`, so set this explicitly)*
 - `EMBEDDING_MODEL=nomic-embed-text`
 - `EMBEDDING_DIMENSIONS=768`
 - `RATE_LIMIT_ENABLED=True`
@@ -255,10 +255,11 @@ Ensure the Ollama daemon is running, then pull the 768-dim embedding model and d
 # Mandatory for knowledge retrieval & pgvector 768d schema
 ollama pull nomic-embed-text
 
-# Local reasoning model (choose one based on available GPU VRAM)
-ollama pull llama3.1:8b
-# OR for lighter systems:
-ollama pull qwen3:4b
+# Local reasoning model used by the demo scripts (fits a laptop without a GPU)
+ollama pull qwen2.5:1.5b
+# Optional larger models (need more memory; mistral:7b alone holds about 8 GB):
+# ollama pull llama3.2:3b
+# ollama pull mistral:7b
 ```
 Verify installed models:
 ```powershell
@@ -290,10 +291,10 @@ Interactive API documentation:
 
 AISOP enforces a multi-tier testing strategy. All unit tests execute 100% offline using in-memory SQLite and mock transports without requiring Docker or Ollama.
 
-### 1. Backend Unit Test Suite (3,166 passed, 1 skipped)
+### 1. Backend Unit Test Suite (4,812 passed)
 ```powershell
 uv run pytest backend/tests/unit -q
-# Result (2026-11-21 run, logged): 3166 passed, 1 skipped, 0 failed in about 4 minutes
+# Result (2026-12-06 run at 8b209e8): 4812 passed, 0 failed
 ```
 
 ### 2. Backend Offline Integration Suite (85 Passing Tests)
@@ -314,15 +315,15 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File tests/test_backup_postgres.ps1
 # Result: 12 passed, 0 failed (deterministic mock execution; zero database modification)
 ```
 
-### 5. Frontend Test Suite (201 Passing Tests)
+### 5. Frontend Test Suite (356 Passing Tests)
 ```powershell
 cd frontend
 npm test
-# Result (2026-11-21 run, logged): 201 passed, 0 failed; npm run typecheck and npm run build also pass
+# Result (2026-12-06 run): 356 passed, 0 failed; npm run typecheck and npm run build also pass
 ```
 
 ### Test Scope & Invariant Summary:
-- **Recorded results (not a single summed total):** backend unit 3,166 passed (1 skipped); offline integration 85 passed; PostgreSQL 34 passed (1 skipped by design: the Alembic downgrade test); frontend 201 passed. Logs are kept under `D:\AISOP-Backups\AISOP_Dev_Logs_20261120\` (outside the repository). The PostgreSQL run needs the launcher `scripts/pg_verify.ps1`, which uses a disposable database only.
+- **Recorded results (not a single summed total):** backend unit 4,812 passed (2026-12-06); offline integration 85 passed (2026-12-06); PostgreSQL 34 passed (1 skipped by design: the Alembic downgrade test; last run 2026-11-21); frontend 356 passed (2026-12-06). Earlier logs are kept under `D:\AISOP-Backups\AISOP_Dev_Logs_20261120\` (outside the repository). The PostgreSQL run needs the launcher `scripts/pg_verify.ps1`, which uses a disposable database only.
 - **Fail-Closed PostgreSQL Guard:** Tests targeting real PostgreSQL require an explicit disposable database URL (`TEST_DATABASE_URL=..._disposable`) and opt-in flag (`ALLOW_DESTRUCTIVE_POSTGRES_TESTS=1`). Protected databases (`aisop_dev`, `aisop_prod`, `postgres`) are rejected fail-closed to prevent accidental data loss.
 
 ---

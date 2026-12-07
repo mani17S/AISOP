@@ -25,7 +25,7 @@ The AISOP Artificial Intelligence (AI) Subsystem serves as the core reasoning en
 1. **Lightweight Protocol Abstraction (ADR-001):**
    AISOP core business logic never couples to proprietary LLM frameworks (e.g. LangChain, LangGraph, LlamaIndex) or vendor SDKs. All AI interactions flow through a runtime checkable `LLMProvider` Protocol.
 2. **Local-First Reference Implementation:**
-   The reference deployment is fully local and zero-cost, backed by a local Ollama instance running open-weights models (`llama3.1:8b` or `mistral:7b`) with zero telemetry or cloud leakage.
+   The reference deployment is fully local and zero-cost, backed by a local Ollama instance running open-weights models (the demo scripts use `qwen2.5:1.5b`; `llama3.2:3b`, `mistral:7b` and `qwen3:4b` are selectable; the code default `OLLAMA_MODEL` is `llama3.1:8b`) with zero telemetry or cloud leakage.
 3. **No Autonomous Containment or Destructive Actions:**
    In accordance with the AISOP Charter, the AI subsystem is strictly **advisory and analytical**. It never executes containment actions, process kills, firewall changes, or data deletion.
 4. **Deterministic Testing:**
