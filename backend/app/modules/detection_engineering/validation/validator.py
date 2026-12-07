@@ -25,21 +25,24 @@ _TAG_RE = re.compile(r"^attack\.(t\d{4}(\.\d{3})?|[a-z][a-z-]{1,40})$")
 _TOKEN_RE = re.compile(r"\s*(\(|\)|[A-Za-z0-9_*]+)")
 
 # Log sources AISOP knows, and the fields a rule may use for each. A field outside this catalogue is reported as
-# UNSUPPORTED_TELEMETRY_FIELD and blocks validation (never silently dropped).
-LOGSOURCE_FIELDS: dict[tuple[str, str], frozenset[str]] = {
-    ("registry_set", "windows"): frozenset({"TargetObject", "Details", "Image", "EventType"}),
-    ("dns", ""): frozenset({"query", "answer", "record_type"}),
-    ("process_creation", "windows"): frozenset({"Image", "ParentImage", "CommandLine", "ParentCommandLine", "OriginalFileName", "User"}),
-    ("", "aws"): frozenset({"eventSource", "eventName", "errorCode", "sourceIPAddress", "userIdentity.arn", "userIdentity.type",
-                            "requestParameters.policyArn", "requestParameters.userName", "requestParameters.roleName",
-                            "requestParameters.groupName"}),
+# UNSUPPORTED_TELEMETRY_FIELD and blocks validation (never silently dropped). Key: (category, product, service).
+LOGSOURCE_FIELDS: dict[tuple[str, str, str], frozenset[str]] = {
+    ("registry_set", "windows", ""): frozenset({"TargetObject", "Details", "Image", "EventType"}),
+    ("registry_add", "windows", ""): frozenset({"TargetObject", "Image", "EventType"}),
+    ("file_event", "windows", ""): frozenset({"TargetFilename", "Image"}),
+    ("dns", "", ""): frozenset({"query", "answer", "record_type"}),
+    ("process_creation", "windows", ""): frozenset({"Image", "ParentImage", "CommandLine", "ParentCommandLine", "OriginalFileName", "User"}),
+    ("", "windows", "security"): frozenset({"EventID", "SubjectUserName", "Properties", "TaskName"}),
+    ("", "aws", "cloudtrail"): frozenset({"eventSource", "eventName", "errorCode", "sourceIPAddress", "userIdentity.arn", "userIdentity.type",
+                                          "requestParameters.policyArn", "requestParameters.userName", "requestParameters.roleName",
+                                          "requestParameters.groupName"}),
 }
 
 
-def _logsource_key(logsource: Any) -> tuple[str, str]:
+def _logsource_key(logsource: Any) -> tuple[str, str, str]:
     if not isinstance(logsource, dict):
-        return ("", "")
-    return (str(logsource.get("category", "")), str(logsource.get("product", "")))
+        return ("", "", "")
+    return (str(logsource.get("category", "")), str(logsource.get("product", "")), str(logsource.get("service", "")))
 
 
 def _parse_condition(condition: str, selections: set[str]) -> Any:

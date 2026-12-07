@@ -15,7 +15,10 @@ What is reported, and what it is not:
 * NOT measured: detection of real attacks, a false-positive rate on benign enterprise traffic (no such corpus), effect on an analyst.
 * Rules whose logsource is not Windows Sysmon in these captures (AWS CloudTrail) cannot be replayed here and are listed as not replayable.
 
-Replayed: Sysmon events 1 (process creation), 13 (registry value set) and 22 (DNS query), and Windows Security event 4688 (process creation, NewProcessName and ParentProcessName mapped to Image and ParentImage), all mapped to the field names the rules use.
+Replayed: Sysmon events 1 (process creation), 11 (file created), 12 (registry key created), 13 (registry value set) and 22 (DNS query), Windows
+Security event 4688 (process creation, NewProcessName and ParentProcessName mapped to Image and ParentImage), and Windows Security events 4662,
+4698 and 4702 (logsource service security), all mapped to the field names the rules use. Events 11, 12 and the Security events were added on
+2026-12-07 with the endpoint-attack-v4 templates.
 
     .venv\\Scripts\\python.exe backend\\evaluation_tools\\score_detection_rules.py --out D:\\AISOP-Backups\\AISOP_Dev_Logs\\detection_rules_eval.json
 """
@@ -40,26 +43,39 @@ from app.modules.detection_engineering.sigma.generator import GENERATOR_VERSION,
 from app.modules.detection_engineering.validation.validator import rule_matches  # noqa: E402
 from evaluation_tools.score_attack_datasets import DATA, SPLIT, _TECH, load_records, parent  # noqa: E402
 
-CATEGORY_OF_EVENT = {"1": "process_creation", "13": "registry_set", "22": "dns"}
+CATEGORY_OF_EVENT = {"1": "process_creation", "11": "file_event", "12": "registry_add", "13": "registry_set", "22": "dns"}
+SECURITY_EVENTS = frozenset({"4662", "4698", "4702"})  # replayed as logsource service "security" (added 2026-12-07)
+REPLAYABLE = frozenset(CATEGORY_OF_EVENT.values()) | {"security"}
 
 
 def event_fields(record: dict[str, Any]) -> tuple[str, dict[str, str]] | None:
     """The flat field map a Sigma rule sees for one Sysmon record, or None when the record is not one of the replayed types."""
     marker = str(record.get("Channel", "") + record.get("SourceName", "")).lower()
-    if "security" in marker and str(record.get("EventID", "")) == "4688":
+    event_id = str(record.get("EventID", ""))
+    if "security" in marker and event_id == "4688":
         fields = {"Image": record.get("NewProcessName"), "ParentImage": record.get("ParentProcessName"), "CommandLine": record.get("CommandLine")}
         return "process_creation", {k: str(v) for k, v in fields.items() if v not in (None, "")}
+    if "security" in marker and "sysmon" not in marker and event_id in SECURITY_EVENTS:
+        fields = {"EventID": event_id, **{k: record.get(k) for k in ("SubjectUserName", "Properties", "TaskName")}}
+        return "security", {k: str(v) for k, v in fields.items() if v not in (None, "")}
     if "sysmon" not in marker:
         return None
-    category = CATEGORY_OF_EVENT.get(str(record.get("EventID", "")))
+    category = CATEGORY_OF_EVENT.get(event_id)
     if category is None:
         return None
     if category == "process_creation":
         keys = ("Image", "ParentImage", "CommandLine")
         return category, {k: str(record[k]) for k in keys if record.get(k) is not None}
-    if category == "registry_set":
-        return category, {k: str(record[k]) for k in ("Image", "TargetObject") if record.get(k) is not None}
+    if category in ("registry_set", "registry_add"):
+        return category, {k: str(record[k]) for k in ("Image", "TargetObject", "Details", "EventType") if record.get(k) is not None}
+    if category == "file_event":
+        return category, {k: str(record[k]) for k in ("Image", "TargetFilename") if record.get(k) is not None}
     return (category, {"query": str(record["QueryName"])}) if record.get("QueryName") else None
+
+
+def replay_key(logsource: dict[str, Any]) -> str:
+    """The replay bucket of a rule: its category, or its service for the Windows Security log (which has no category)."""
+    return str(logsource.get("category") or logsource.get("service") or "")
 
 
 def rule_key(candidate: dict[str, Any]) -> str:
@@ -120,7 +136,7 @@ def main() -> int:
     # Pass 2: replay each distinct rule over every capture.
     replay: list[dict[str, Any]] = []
     for key, r in sorted(rules.items(), key=lambda kv: (kv[1]["technique"], kv[0])):
-        category = r["logsource"].get("category")
+        category = replay_key(r["logsource"])
         matched: dict[str, int] = {}
         scanned = 0
         for ds_id, evs in events_by_dataset.items():
@@ -138,7 +154,7 @@ def main() -> int:
         other = [i for i in matched if i not in consistent]
         replay.append({
             "rule": key, "title": r["title"], "technique": own, "behaviour": r["behaviour"], "indicator": r["indicator"], "fp_band": r["band"],
-            "generated_from": len(r["source_datasets"]), "replayable": category in CATEGORY_OF_EVENT.values(),
+            "generated_from": len(r["source_datasets"]), "replayable": category in REPLAYABLE,
             "events_scanned": scanned, "datasets_matched": len(matched), "event_hits": sum(matched.values()),
             "label_consistent_datasets": len(consistent), "not_documented_datasets": len(other),
             "not_documented_examples": [{"id": i, "documented": documented[i], "hits": matched[i]} for i in other[:5]],
