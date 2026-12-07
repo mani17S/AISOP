@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -233,6 +234,13 @@ def _rule_matches(stored_records: list[tuple[uuid.UUID, Any, str | None]]) -> li
     )
     return (map_techniques(normalized.events) + map_endpoint_techniques(normalized.events)
             + map_domain_techniques(normalized.observations))
+
+
+UNAPPROVED_DRAFT_STATUS = "unapproved_draft"
+UNAPPROVED_DRAFT_BANNER = (
+    "> **UNAPPROVED DRAFT - not for release.** This export has not been approved by the case lead. "
+    "The approved report is released only through the multi-source export after lead approval.\n\n"
+)
 
 
 class CaseService:
@@ -2026,6 +2034,15 @@ class CaseService:
                 )
             filename = f"aisop-case-{str(case_id)[:8]}-report-{view_norm}.md"
 
+        # Owner decision 2026-12-07 (security review): this export has no lead-approval step, so every output is an
+        # unapproved draft and says so in its content, filename and audit row. The approved, outward-facing release is
+        # the multi-source export, which is refused (409) until the case lead approves the exact result.
+        if format_norm == "json":
+            content = json.dumps({"release_status": UNAPPROVED_DRAFT_STATUS, **json.loads(content)}, indent=2)
+        else:
+            content = UNAPPROVED_DRAFT_BANNER + content
+        filename = filename.replace("-report-", "-DRAFT-report-", 1)
+
         # Record append-only audit event for export
         actor_id = getattr(actor, "analyst_id", getattr(actor, "id", None)) if actor else None
         audit_details = {
@@ -2033,6 +2050,7 @@ class CaseService:
             "view": view_norm,
             "filename": filename,
             "investigation_id": str(bundle.investigation_id),
+            "release_status": UNAPPROVED_DRAFT_STATUS,
         }
         if session is not None:
             audit_event = CaseAuditEventModel(

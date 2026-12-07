@@ -438,6 +438,20 @@ class TestPhase4CEndToEndInvestigationScenario:
         assert export_resp.view == "bundle"
         assert "Part 1: Executive Brief" in export_resp.content
         assert export_resp.filename.endswith(".md")
+        # Owner decision 2026-12-07: this export has no approval step, so it is always stamped as an unapproved draft.
+        assert export_resp.content.startswith("> **UNAPPROVED DRAFT - not for release.**")
+        assert "-DRAFT-report-" in export_resp.filename
+
+        json_resp = await case_svc.export_case_report(
+            case_id=case_id,
+            actor=lead_analyst,
+            export_format="json",
+            view="bundle",
+            session=db_session,
+            llm_provider=mock_llm,
+        )
+        assert json.loads(json_resp.content)["release_status"] == "unapproved_draft"
+        assert "-DRAFT-report-" in json_resp.filename
 
         # ── Stage 13: Audit Trail Verification ───────────────────────────────
         activity_events = await case_svc.list_case_activity(session=db_session, case_id=case_id)
