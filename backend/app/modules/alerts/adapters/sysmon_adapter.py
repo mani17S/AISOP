@@ -58,7 +58,7 @@ class SysmonAlertAdapter:
         ):
             return True
 
-        if raw_data.get("provider", "").lower() == "microsoft-windows-sysmon":
+        if str(raw_data.get("provider", "") or "").lower() == "microsoft-windows-sysmon":
             return True
 
         # Flat exports from Windows event forwarders (Winlogbeat, NXLog) carry the channel and source name at the top level.

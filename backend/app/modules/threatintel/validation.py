@@ -70,6 +70,9 @@ def validate_ipv6(value: str) -> str:
     cleaned = value.strip().strip("[]")
     try:
         addr = ipaddress.IPv6Address(cleaned)
+        if addr.scope_id is not None:
+            # A zone id ('fe80::1%eth0') is host-local and free text after '%'; it is never a threat-intelligence observable.
+            raise ValueError("IPv6 zone/scope identifiers are not accepted")
         return str(addr)
     except (ValueError, ipaddress.AddressValueError) as exc:
         raise InvalidObservableError(

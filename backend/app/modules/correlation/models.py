@@ -53,6 +53,10 @@ class CorrelationEvent(BaseModel):
         default=(),
         description="Detection-engineering view: a FIXED whitelist of source-supplied typed fields (e.g. Sysmon TargetImage, GrantedAccess, TargetObject), each bounded to 300 characters, copied verbatim. Never an entity, link or independence key; read only by the ATT&CK rules",
     )
+    indicators: tuple[tuple[str, str], ...] = Field(
+        default=(),
+        description="Validated (ip | domain | file_hash, value) indicators a Sysmon or Windows Security record carries in its typed fields. Threat-intelligence lookup only (ADR-011 context): never an entity, link, corroboration or independence key",
+    )
 
 
 class RejectedRecord(BaseModel):

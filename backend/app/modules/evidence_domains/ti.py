@@ -248,8 +248,15 @@ def _eligible(entity_type: str, value: str) -> bool:
     return True
 
 
-def enrich(observations: Iterable[Observation], provider: Optional[IndicatorProvider], policy: Optional[ExternalDisclosurePolicy] = None) -> list[Enrichment]:
+def enrich(
+    observations: Iterable[Observation], provider: Optional[IndicatorProvider], policy: Optional[ExternalDisclosurePolicy] = None,
+    events: Iterable[Any] = (),
+) -> list[Enrichment]:
     """Look up each distinct eligible entity once. A provider failure yields no enrichment (never an exception).
+
+    ``events`` (optional): correlation events from the alert adapters (Sysmon, Windows Security) whose validated typed-field
+    ``indicators`` are looked up as well; ``observed_in`` then names the event key. These indicators are context only: nothing
+    here feeds correlation, corroboration, sufficiency or ATT&CK mapping.
 
     A provider that is not ``is_local_only`` is external: before every ``lookup`` call the value must pass the external-
     disclosure gate (internal/private/reserved values, URLs, e-mails, malformed values and, by default, domains are
@@ -266,6 +273,10 @@ def enrich(observations: Iterable[Observation], provider: Optional[IndicatorProv
         for ent in o.entities:
             if _eligible(*ent):
                 seen.setdefault(ent, []).append(str(o.key))
+    for e in events:
+        for ent in getattr(e, "indicators", ()):
+            if _eligible(*ent):
+                seen.setdefault(ent, []).append(str(e.event_key))
     out: list[Enrichment] = []
     for ent in sorted(seen):
         if external and not evaluate_external_disclosure(ent[0], ent[1], policy, shield).eligible:

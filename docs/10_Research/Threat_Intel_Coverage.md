@@ -41,7 +41,30 @@ Run time about 25 minutes for the OTRF corpus (three pipeline passes per capture
 - **Coverage on this data is zero, and that is the expected, honest result.** The local feeds are tiny (1,304 IPs, no domains, no hashes, no URLs) and are a 2026 snapshot; the OTRF captures are lab simulations from about 2019 to 2020 whose attacker infrastructure was never on these lists, and the synthetic scenarios use invented values and documentation address ranges. No local feed can match a file hash or a domain, and 1,247 of the 1,425 OTRF indicators are hashes or domains. A non-zero number here would have been suspicious.
 - **The mechanism works when an indicator is listed.** The unit test shows a listed address counted as a hit on both paths, and the planted control produced enrichments on the evidence-domain scenarios.
 - **TI never changed a verdict, reason code, assessment digest or ATT&CK mapping**, including when every indicator was presented as malicious (engine path on 3,313 + 32 incidents; multi-source path on the 32 synthetic incidents that had observation entities). This is the ADR-011 property, now measured at scale rather than only in a unit test.
-- **Finding: the multi-source path sees no indicators on Sysmon or Windows Security data.** The canonical observations built for these sources carry no entities, so on the OTRF captures that path had nothing to look up (and its planted control is vacuous there). Enrichment for this data comes from the engine path only. The multi-source path enriches `aisop.evidence/1` envelopes (the evidence-domain scenarios). Not changed here.
+- **Finding: the multi-source path sees no indicators on Sysmon or Windows Security data.** The canonical observations built for these sources carry no entities, so on the OTRF captures that path had nothing to look up (and its planted control is vacuous there). Enrichment for this data comes from the engine path only. The multi-source path enriches `aisop.evidence/1` envelopes (the evidence-domain scenarios). Not changed here. **Fixed later on 2026-12-07; see "After the fix" below.**
+
+## After the fix (2026-12-07, later)
+What changed: Sysmon and Windows Security events now carry validated, context-only `indicators` (`CorrelationEvent.indicators`, filled in `backend/app/modules/correlation/normalize.py`), which `evidence_domains.ti.enrich` looks up on the multi-source path next to the observation entities (`workflow.analyze`, `enrich(..., events=...)`).
+- Sources: Sysmon `DestinationIp` and `DestinationHostname` (event 3), `QueryName` (22), `Hashes`/`Hash` (MD5, SHA-1 and SHA-256; IMPHASH is not a file hash and is skipped), Windows `IpAddress` (4624/4625 and any event carrying it), plus the event's existing `ip` and `file_hash` entities. Domains come only from the raw typed fields.
+- Validation: the threat-intelligence observable rules (IP syntax, FQDN syntax with at least two labels, hash length and hex matching the stated algorithm). Values must be printable ASCII without `%`, at most 1,000 characters; an invalid value is dropped, never repaired or truncated. IPv6 zone ids are rejected (also in `threatintel.validation.validate_ipv6`). IPv4-mapped IPv6 (`::ffff:a.b.c.d`) is looked up as the IPv4 address it is. At most 32 indicators per event. Private and reserved addresses are kept in the list but never looked up (`_eligible`, unchanged).
+- Not a link: `indicators` is not an entity, so the correlator, independence rules, sufficiency gate and ATT&CK rules never see it. MD5 and SHA-1 values therefore create no correlation link (unit test). The only downstream effect beyond the enrichment table is the existing, capped TI factor in the triage priority (`priority.py`), which now also counts these enrichments.
+- Flat records that name their provider (see `ATTACK_Mapping_Improvement_2026-12-07.md`, "Normaliser fix") now keep their typed fields, which is why the synthetic Sysmon DNS names appear.
+- Tests: `backend/tests/unit/test_typed_field_indicators.py` (valid, malformed, oversized, zone-id, bidi, control-character and Kelvin-sign values; no link from a shared MD5; enrichment without assessment change; ground-truth verdicts pinned).
+
+Raw output: `D:\AISOP-Backups\AISOP_Dev_Logs\ti_coverage_eval_20261207_v2.json` (`..._v2_presecfix.json` is an earlier run of the same day before the ASCII, zone-id and IPv4-mapped refinements; same zero hits and invariance).
+
+| Corpus / path | Distinct indicators | Public IP | Private/reserved IP | Domain | File hash | URL | With any TI hit | Incidents with hit |
+|---|---|---|---|---|---|---|---|---|
+| Synthetic, multi-source, before | 9 | 2 | 2 | 2 | 2 | 1 | 0 | 0 of 32 |
+| Synthetic, multi-source, after | 22 | 3 | 5 | 5 | 8 | 1 | **0** | 0 of 32 |
+| Synthetic, engine, after | 20 | 3 | 5 | 5 | 7 | 0 | 0 | 0 of 32 |
+| OTRF 80, multi-source, before | 0 | 0 | 0 | 0 | 0 | 0 | n/a | 0 of 3,313 |
+| OTRF 80, multi-source, after | 3,762 | 95 | 48 | 52 | 3,567 | 0 | **0** | 0 of 3,313 |
+| OTRF 80, engine (unchanged) | 1,425 | 114 | 64 | 60 | 1,187 | 0 | 0 | 0 of 3,313 |
+
+The engine synthetic row moved from 16 to 20 because the flat Sysmon records now yield their DNS names and answers. Multi-source differs from engine because it adds MD5 and SHA-1 (about three hashes per SHA-256), drops values that fail validation (single-label host names such as `wpad`, `-`, SRV names with `_`), and folds IPv4-mapped addresses into their IPv4 form.
+
+Verdict invariance after the fix (incidents compared, changed): multi-source real feeds 32 / 0 and 3,313 / 0; multi-source **planted control 32 / 0 (21 planted enrichments) and 3,313 / 0 (6,949 planted enrichments, no longer vacuous)**; engine real and planted 32 / 0 and 3,313 / 0. TI still never changed a verdict, reason code, assessment digest or ATT&CK technique, and it now has something to look up on Sysmon and Windows Security data. Coverage is still 0%: the feeds are the same two small, stale, IP-only lists.
 
 ## Limits
 - Coverage is measured against two small, stale, IP-only offline feeds; it says nothing about what a current commercial or community feed would return. The external connectors were not called (by design: no live API calls).

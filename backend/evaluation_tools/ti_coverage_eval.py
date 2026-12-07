@@ -17,7 +17,8 @@ Two product paths are measured, because they enrich different things:
   ``LocalThreatIntelEngine`` over each incident's context entities (``ip``, ``domain``, ``file_hash``). Offline the context entities
   come from ``analyze()``; in the running app they come from the stored extracted entities, so this is the closest offline proxy.
 - ``multi_source`` path: ``analyze(..., indicators=LocalFeedIndicatorProvider)``, which enriches entities on canonical observations
-  (public IPs only, domains, hashes; URLs are not looked up by the local provider).
+  and (since 2026-12-07 v2) the validated typed-field ``indicators`` of Sysmon / Windows Security events (public IPs only, domains,
+  hashes; URLs are not looked up by the local provider).
 
 Verdict invariance is checked twice per path: with the real feeds and with a PLANTED CONTROL that lists every extracted indicator as
 malicious (in memory only, never written as a feed), so the check is not trivially passed because nothing matched.
@@ -156,6 +157,9 @@ def planted_provider(result: Any) -> Any:
         for o in inc.observations:
             for t, v in o.entities:
                 table.add(t, v, IndicatorMatch(source="planted control", description="planted control, not a real feed", source_id="planted"))
+        for e in inc.events:  # typed-field indicators of Sysmon / Windows Security events
+            for t, v in e.indicators:
+                table.add(t, v, IndicatorMatch(source="planted control", description="planted control, not a real feed", source_id="planted"))
     return table
 
 
@@ -184,6 +188,9 @@ async def measure_unit(unit: str, records: list[Any], provider: Any, qsvc: Any, 
             if not o.counts_for_corroboration:
                 continue
             for t, v in o.entities:
+                cov["multi_source"].add_ioc(t, v, enriched.get((t, v), ()))
+        for e in inc.events:  # typed-field indicators of Sysmon / Windows Security events
+            for t, v in e.indicators:
                 cov["multi_source"].add_ioc(t, v, enriched.get((t, v), ()))
         cov["multi_source"].add_incident(bool(inc.enrichments))
         ms_hit += int(bool(inc.enrichments))

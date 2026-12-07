@@ -30,6 +30,7 @@ from app.modules.alerts.adapter_protocol import AlertAdapterRegistry, AlertTimes
 from app.modules.correlation.models import CorrelationEvent, NormalizationResult, RejectedRecord
 from app.modules.evidence_domains.adapters import EvidenceFormatError, is_domain_record, parse_record
 from app.modules.evidence_domains.bridge import is_projectable, observation_to_event
+from app.modules.threatintel.validation import InvalidObservableError, normalize_observable
 from app.schemas.alert import CanonicalAlert
 
 EVENT_NAMESPACE = uuid.UUID("0d1c7e44-52a9-4a53-8a67-3b2f6b9d4e11")
@@ -40,8 +41,19 @@ _SOURCE_FIELDS = (
     "SourceImage", "TargetImage", "GrantedAccess", "CallTrace", "ParentImage", "ParentCommandLine", "TargetObject", "Details", "EventType",
     "ImageLoaded", "TargetFilename", "StartModule", "PipeName", "AuditPolicyChanges", "SubcategoryGuid", "ServiceName", "ServiceFileName",
     "TaskName", "LogonType", "ObjectName", "ObjectType", "AccessMask", "Properties", "NewProcessName", "ParentProcessName", "TokenElevationType",
+    "Image", "LogonProcessName", "TicketEncryptionType", "ShareName", "RelativeTargetName",
 )
 _SOURCE_FIELD_LIMIT = 300
+#: Explicit top-level provider names that identify a flat record (no ``Channel``/``SourceName``) as Sysmon or Windows Security.
+#: Only an exact provider name counts; an event id alone never identifies the source.
+_FLAT_PROVIDERS = frozenset({"microsoft-windows-sysmon", "microsoft-windows-security-auditing"})
+#: Typed fields that carry an indicator on Sysmon / Windows Security records (threat-intelligence lookup only, never a link).
+_INDICATOR_IP_FIELDS = ("DestinationIp", "IpAddress")
+_INDICATOR_DOMAIN_FIELDS = ("DestinationHostname", "QueryName")
+_INDICATOR_HASH_FIELDS = ("Hashes", "Hash")
+_HASH_HINTS = {"md5": "md5", "sha1": "sha1", "sha256": "sha256"}  # IMPHASH is not a file hash and is not looked up
+_INDICATOR_VALUE_LIMIT = 1_000  # a longer value is rejected, never truncated (a truncated indicator would be a different one)
+MAX_EVENT_INDICATORS = 32
 
 #: Bounds on untrusted raw records (Stage 5). A record deeper than this cannot be a real vendor event and would
 #: exhaust the interpreter stack when hashed; a record larger than this (canonical JSON) is rejected rather than
@@ -100,6 +112,10 @@ def _event_data(raw: dict[str, Any]) -> dict[str, Any]:
     # next to the channel or source name. Without this the correlator saw an empty event: no process GUID,
     # no DNS name, no logon id, so distinct events looked identical.
     if "EventID" in raw and ("Channel" in raw or "SourceName" in raw):
+        return raw
+    # Same flat shape where the record names its provider explicitly instead of a channel. The source is read from the
+    # record, never inferred from the event id.
+    if "EventID" in raw and str(raw.get("provider", "")).strip().lower() in _FLAT_PROVIDERS:
         return raw
     return {}
 
@@ -194,6 +210,46 @@ def _source_fields(source_type: str, event_data: dict[str, Any]) -> tuple[tuple[
         if isinstance(value, (str, int)) and str(value).strip():
             out.append((key, str(value)[:_SOURCE_FIELD_LIMIT]))
     return tuple(out)
+
+
+def _indicators(source_type: str, event_data: dict[str, Any], entity_set: set[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+    """Indicators (``ip``, ``domain``, ``file_hash``) a Sysmon or Windows Security record already carries, for threat-intelligence
+    lookup only. Each value is validated by the threat-intelligence observable rules (IP syntax, FQDN syntax, hash length and hex
+    matching the stated algorithm); an invalid or over-long value is dropped, never repaired or truncated. Private and reserved
+    addresses stay in the list and are filtered at lookup time (``ti._eligible``), as for canonical observations. Never an entity,
+    link or independence key: corroboration is unchanged."""
+    if source_type not in ("sysmon", "windows_security"):
+        return ()
+    # Domains are read from the raw typed fields only: the domain entity is already lower-cased, and Unicode lower-casing can fold a
+    # look-alike character into ASCII (KELVIN SIGN -> 'k'), producing a value the evidence does not contain.
+    cands: list[tuple[str, Any, str]] = [(t, v, t) for t, v in entity_set if t in ("ip", "file_hash")]
+    cands += [("ip", event_data.get(k), "ip") for k in _INDICATOR_IP_FIELDS]
+    cands += [("domain", event_data.get(k), "domain") for k in _INDICATOR_DOMAIN_FIELDS]
+    for k in _INDICATOR_HASH_FIELDS:
+        text = event_data.get(k)
+        if isinstance(text, str) and len(text) <= _INDICATOR_VALUE_LIMIT:
+            for part in text.split(","):
+                algo, sep, value = part.partition("=")
+                hint = _HASH_HINTS.get(algo.strip().lower())
+                if sep and hint:
+                    cands.append(("file_hash", value, hint))
+    found: set[tuple[str, str]] = set()
+    for entity_type, value, hint in cands:
+        if not isinstance(value, str) or not value.strip() or len(value) > _INDICATOR_VALUE_LIMIT:
+            continue
+        # ASCII only (no bidi, ANSI or look-alike characters that Unicode lower-casing could fold into another value) and no '%'
+        # (an IPv6 zone id is free text and host-local). Rejected, never repaired.
+        if not value.isascii() or "%" in value or not value.isprintable():
+            continue
+        try:
+            canonical = normalize_observable(value.strip(), hint).normalized_value
+        except (InvalidObservableError, ValueError):
+            continue
+        if entity_type == "ip":
+            mapped = getattr(ipaddress.ip_address(canonical), "ipv4_mapped", None)
+            canonical = str(mapped) if mapped is not None else canonical  # '::ffff:192.0.2.1' is the same address as '192.0.2.1'
+        found.add((entity_type, canonical))
+    return tuple(sorted(found))[:MAX_EVENT_INDICATORS]
 
 
 def _to_event(
@@ -336,6 +392,7 @@ def _to_event(
         raw_sha256=digest,
         entities=tuple(sorted(entity_set)),
         source_fields=_source_fields(alert.source_type, ed_all),
+        indicators=_indicators(alert.source_type, ed_all, entity_set),
     )
 
 
@@ -407,7 +464,11 @@ def normalize_records(
             if is_projectable(obs):
                 events.append(observation_to_event(obs))
             continue
-        adapter = reg.find_matching_adapter(obj)
+        try:
+            adapter = reg.find_matching_adapter(obj)
+        except Exception as exc:  # noqa: BLE001 - one malformed record must not abort the batch; never leak the message
+            rejected.append(RejectedRecord(record_index=index, reason=f"ADAPTER_MATCH_ERROR:{type(exc).__name__}", raw_sha256=digest))
+            continue
         if adapter is None:
             rejected.append(RejectedRecord(record_index=index, reason="NO_ADAPTER", raw_sha256=digest))
             continue

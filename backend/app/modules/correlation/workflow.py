@@ -402,7 +402,7 @@ def analyze(
             asserted_only=asserted_only_techniques(included, mappings), context=context, assessment=assessment,
             observations=obs_in, analyst_notes=notes,
             graph=build_graph(obs_in, corr, notes, len(norm.rejected), link_index=link_index) if obs_in else None,
-            enrichments=enrich(obs_in, indicators),
+            enrichments=enrich(obs_in, indicators, events=[e for e in included if e.indicators]),
             trace=trace,
         )
         result.incidents.append(analysis)
