@@ -266,6 +266,26 @@ def _eventlog_reg_cmd(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
     return out
 
 
+def _cmd_then(first: str, then: str, exes: Optional[frozenset[str]] = None, overlap: int = 0) -> _Match:
+    """Command line where ``then`` occurs after the leftmost ``first`` (case-insensitive): two linear searches instead of one expression
+    with ``.*`` or a repeated token group, which is quadratic on a crafted command line. ``overlap`` re-includes the last characters of the
+    ``first`` match so ``then`` may start with them (e.g. the whitespace before a flag). The leftmost ``first`` leaves the longest remainder,
+    so the result equals the single-expression form."""
+    rx_first, rx_then = re.compile(first, _I), re.compile(then, _I)
+
+    def match(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+        out = []
+        for e in evs:
+            if (exes is not None and e.process_name not in exes) or not e.command_line:
+                continue
+            m = rx_first.search(e.command_line)
+            if m and rx_then.search(e.command_line, max(m.start(), m.end() - overlap)):
+                out.append(e)
+        return out
+
+    return match
+
+
 def _R(rule_id: str, tid: str, name: str, tactics: tuple[str, ...], limitation: str, match: _Match) -> Rule:
     return Rule(rule_id, tid, name, tactics, limitation, match)
 
@@ -329,7 +349,7 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
     _R("EP-T1053.005-SCHTASKS-CREATE", "T1053.005", "Scheduled Task/Job: Scheduled Task", ("execution", "persistence", "privilege-escalation"),
        "schtasks.exe creating a task; administrators and installers create tasks, and the task's action is not judged.", _cmd(frozenset({"schtasks.exe"}), r"/create\b")),
     _R("EP-T1543.003-SERVICE-BINPATH", "T1543.003", "Create or Modify System Process: Windows Service", ("persistence", "privilege-escalation"),
-       "sc.exe creating a service or changing its binary path; installers and administrators do this.", _cmd(_SC, r"\b(?:create|config)\b.*\bbinpath\s*=")),
+       "sc.exe creating a service or changing its binary path; installers and administrators do this.", _cmd_then(r"\b(?:create|config)\b", r"\bbinpath\s*=", exes=_SC)),
     _R("EP-T1547.001-RUN-KEY-OR-STARTUP", "T1547.001", "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder", ("persistence", "privilege-escalation"),
        "A Run or RunOnce value set by a process outside a short installer and Defender allow-list (Sysmon event 13), a script or executable created in a Startup folder "
        "(event 11), or reg.exe adding a Run value; software installers also write these.",
@@ -351,7 +371,7 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
        "auditpol disabling or clearing categories, wevtutil disabling a log, stopping or disabling the EventLog service, or turning off process command-line auditing.",
        _either(_cmd(frozenset({"auditpol.exe"}), r"/(?:clear|remove)\b|/(?:success|failure)\s*:\s*disable"),
                _cmd(frozenset({"wevtutil.exe"}), r"\b(?:sl|set-log)\b.*(?:/e|/enabled)\s*:\s*false"),
-               _cmd(frozenset({"sc.exe", "net.exe", "net1.exe"}), r"\b(?:stop|config)\b.*\beventlog\b"),
+               _cmd_then(r"\b(?:stop|config)\b", r"\beventlog\b", exes=frozenset({"sc.exe", "net.exe", "net1.exe"})),
                _cmd(_REG, r"processcreationincludecmdline_enabled.*?/d\s+0"))),
     _R("EP-T1070.001-LOG-CLEARED", "T1070.001", "Indicator Removal: Clear Windows Event Logs", ("defense-evasion",),
        "Windows Security event 1102 (audit log cleared) or wevtutil with the cl or clear-log subcommand; administrators clear logs too.",
@@ -390,7 +410,7 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
     # evaluated: both halves of the public captures had already been scored before these rules were written.
     _R("EP-T1105-CERTUTIL-DOWNLOAD-IN-COMMAND", "T1105", "Ingress Tool Transfer", ("command-and-control",),
        "A command line (for example a shell or script host) that itself invokes certutil with -urlcache or -verifyctl; the same limits as the certutil process rule, "
-       "and the transfer may not have run or succeeded.", _any_cmd(r"\bcertutil(?:\.exe)?\"?\s+(?:\S+\s+)*?[-/](?:urlcache|verifyctl)\b")),
+       "and the transfer may not have run or succeeded.", _cmd_then(r"\bcertutil(?:\.exe)?\"?\s", r"\s[-/](?:urlcache|verifyctl)\b", overlap=1)),
     _R("EP-T1003.001-LSASS-DUMP-FILE", "T1003.001", "OS Credential Dumping: LSASS Memory", ("credential-access",),
        "A file named lsass*.dmp was created (Sysmon event 11) by a process other than Windows Error Reporting; a support engineer's crash dump looks the same, and "
        "nothing shows the dump was read afterwards.", _lsass_dump_file),
@@ -398,7 +418,7 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
        "A command line naming the SAM, SECURITY or SYSTEM hive file inside a volume shadow copy, or esentutl copying a hive file; backup tooling can do this, "
        "and nothing shows the copy was read afterwards.",
        _either(_any_cmd(r"harddiskvolumeshadowcopy\d+[\\/]windows[\\/]system32[\\/]config[\\/](?:sam|security|system)\b"),
-               _cmd(frozenset({"esentutl.exe"}), r"[/-]y\b.*[\\/]config[\\/](?:sam|security|system)\b"))),
+               _cmd_then(r"[/-]y\b", r"[\\/]config[\\/](?:sam|security|system)\b", exes=frozenset({"esentutl.exe"})))),
     _R("EP-T1003.006-DCSYNC-REPLICATION-RIGHT", "T1003.006", "OS Credential Dumping: DCSync", ("credential-access",),
        "Windows Security 4662 naming a directory-replication extended right (Get-Changes, Get-Changes-All, Get-Changes-In-Filtered-Set) by an account that is not a "
        "computer account (name not ending in $). Needs Directory Service Access auditing on domain controllers; directory synchronisation service accounts do this legitimately.",

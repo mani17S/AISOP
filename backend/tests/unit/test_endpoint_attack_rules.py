@@ -301,7 +301,7 @@ def test_web_server_worker_starting_a_shell_is_a_web_shell_and_other_children_ar
 
 def test_every_rule_stays_fast_on_a_hostile_command_line():
     # Evidence text is attacker-controlled. A crafted command line must not make a rule backtrack: the first v4 event-log rule
-    # (one expression with several ".*") took over 10 s on the reg.exe input below. Inputs are longer than the 500-character
+    # (one expression with several ".*") took over 10 s, and the certutil and esentutl forms 0.2-0.4 s, on inputs like these. Inputs are longer than the 500-character
     # normaliser cap on purpose, so the rules do not depend on that cap.
     import time
 
@@ -313,7 +313,7 @@ def test_every_rule_stays_fast_on_a_hostile_command_line():
     names = ("reg.exe", "cmd.exe", "esentutl.exe", "net.exe", "netsh.exe", "powershell.exe", "certutil.exe", "sc.exe")
     worst = 0.0
     for unit in units:
-        cmd = "add " + unit * (4000 // len(unit))
+        cmd = "add " + unit * (10000 // len(unit))
         events = [CorrelationEvent.model_construct(process_name=n, command_line=cmd, source_type="sysmon", source_event_id="1",
                                                    source_fields=(), user=None) for n in names]
         for rule in ENDPOINT_RULES:
@@ -323,4 +323,4 @@ def test_every_rule_stays_fast_on_a_hostile_command_line():
             except Exception:
                 pass  # matchers that need fields model_construct does not set are not the subject here
             worst = max(worst, time.perf_counter() - t)
-    assert worst < 0.5, f"slowest rule took {worst:.2f} s on a 4,000-character command line"
+    assert worst < 0.15, f"slowest rule took {worst:.3f} s on a 10,000-character command line"
