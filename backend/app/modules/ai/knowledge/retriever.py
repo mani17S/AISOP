@@ -32,6 +32,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
+#: Upper bound on the characters of a retrieval query that are embedded and re-ranked.
+MAX_QUERY_CHARS: int = 2000
+
+
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """
     Compute cosine similarity between two float vectors.
@@ -93,8 +97,11 @@ class KnowledgeRetriever:
         wide_k = max(top_k, WIDE_K)
         min_similarity = request.min_similarity
 
-        # Step 1: Embed query into 768-dim space
-        query_vector = await self._embedder.embed(request.query)
+        # Step 1: Embed query into 768-dim space. The query comes from an API field with no length bound; only its first
+        # MAX_QUERY_CHARS characters are embedded (and re-ranked), so a huge filter cannot drive an unbounded embedding call
+        # (OWASP GenAI LLM10, security review 2026-12-07).
+        query_text = request.query[:MAX_QUERY_CHARS]
+        query_vector = await self._embedder.embed(query_text)
 
         # Step 2: Determine dialect safely across AsyncSession and test adapters
         bind = getattr(session, "bind", None)
@@ -138,7 +145,7 @@ class KnowledgeRetriever:
             )
 
         # Retrieve wide, re-rank sharp, keep the best (deterministic; no model involved).
-        order = rerank_order(request.query, [r.content for r in results], [r.similarity_score for r in results])
+        order = rerank_order(query_text, [r.content for r in results], [r.similarity_score for r in results])
         results = [results[i] for i in order[:top_k]]
 
         logger.info(

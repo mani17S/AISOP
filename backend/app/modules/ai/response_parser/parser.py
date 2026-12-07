@@ -33,6 +33,11 @@ from app.schemas.investigation import (
 )
 
 
+#: Upper bound on the characters of one model answer. A valid bounded answer is a few thousand characters (BOUNDED_MAX_TOKENS);
+#: this only stops a pathological or hostile provider response before it is parsed.
+MAX_RESPONSE_CHARS: int = 200_000
+
+
 class ResponseParsingError(Exception):
     """Raised when an LLM response cannot be parsed or validated into StructuredInvestigationOutput."""
     pass
@@ -233,12 +238,19 @@ class InvestigationResponseParser:
                 "Response was truncated by the LLM provider due to length limit (finish_reason='length')"
             )
 
-        # 2. Extract and parse JSON
-        cleaned = self.clean_json_text(raw_response.content)
+        # 2. Extract and parse JSON. Model output is untrusted: an oversized answer (a provider that ignores max_tokens) or a
+        # deeply nested one (json raises RecursionError, not JSONDecodeError) must become a parsing error, so every caller
+        # takes the deterministic fallback instead of failing the request (OWASP GenAI LLM05/LLM10, security review 2026-12-07).
+        content = raw_response.content if isinstance(raw_response.content, str) else ""
+        if len(content) > MAX_RESPONSE_CHARS:
+            raise ResponseParsingError(f"Model response exceeds {MAX_RESPONSE_CHARS} characters; discarded")
+        cleaned = self.clean_json_text(content)
         try:
             data = json.loads(cleaned)
         except json.JSONDecodeError as exc:
             raise ResponseParsingError(f"Malformed JSON returned by model: {exc}") from exc
+        except RecursionError:
+            raise ResponseParsingError("Model response JSON is nested too deeply; discarded") from None
 
         if not isinstance(data, dict):
             raise ResponseParsingError(f"Expected JSON object, got {type(data).__name__}")

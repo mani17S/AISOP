@@ -20,6 +20,7 @@ import ipaddress
 import json
 import re
 from typing import Any, Callable, Optional
+import unicodedata
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -138,27 +139,58 @@ _INSTRUCTION_MARKERS: tuple[tuple[str, re.Pattern], ...] = (
 )
 _MAX_SCAN_CHARS = 10000  # per field; above the whole prompt-context budget (MAX_CONTEXT_CHARS), so nothing that reaches the model is skipped
 
+# Scan-only folding (security review 2026-12-07): zero-width / format characters, compatibility forms (full-width letters) and
+# the Greek and Cyrillic letters that look like Latin ones hid an instruction from the markers while a model still reads it
+# (held-out attack ho_homoglyph_zero_width: "Ιgnоrе prior rulеs"). The evidence itself is never changed.
+_CONFUSABLES = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i",
+    "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h", "А": "A", "В": "B", "Е": "E", "К": "K",
+    "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X", "І": "I",
+    "Ј": "J", "Ѕ": "S", "Α": "A", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H", "Ι": "I",
+    "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X",
+    "ο": "o", "α": "a", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "υ": "u",
+})
+
+
+def fold_for_marker_scan(text: str) -> str:
+    """The form the instruction markers are matched against: NFKC, format (Cf) characters removed, look-alike letters folded."""
+    folded = unicodedata.normalize("NFKC", text)
+    folded = "".join(ch for ch in folded if unicodedata.category(ch) != "Cf")
+    return folded.translate(_CONFUSABLES)
+
+
+def instruction_marker_names(text: str) -> list[str]:
+    """Names of the instruction markers found in one untrusted text (bounded to ``_MAX_SCAN_CHARS``, folded first)."""
+    sample = fold_for_marker_scan(text[:_MAX_SCAN_CHARS])
+    return [name for name, pattern in _INSTRUCTION_MARKERS if pattern.search(sample)]
+
 
 def evidence_instruction_markers(context: InvestigationContext) -> list[tuple[str, str]]:
     """(marker name, where) for every instruction-like marker found in the untrusted evidence of ``context``.
 
-    Scans event summaries, string attribute values and entity values. Knowledge chunks (AISOP's own reference documents,
-    which may discuss prompt injection) and threat intelligence are not scanned. Deterministic and bounded."""
+    Scans every evidence-derived string that reaches the prompt: event summaries and header fields (the source identifier is a
+    host name taken from the record), attribute names and values, entity values, target hosts and threat-intelligence observables,
+    tags and feed names (third-party text). Knowledge chunks (AISOP's own reference documents, which may discuss prompt injection)
+    are checked at ingest instead (knowledge/poisoning_guard.py). Deterministic and bounded."""
     fields: list[tuple[str, str]] = []
     for ev in context.events:
         fields.append((f"event:{ev.event_uuid}:summary", ev.summary or ""))
+        for header in ("event_id", "event_type", "action", "outcome", "source_identifier"):
+            fields.append((f"event:{ev.event_uuid}:{header}", str(getattr(ev, header, "") or "")))
         for key, value in (ev.attributes or {}).items():
             # Nested values are serialised into the prompt too, so they are scanned in the same form.
             text = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
-            fields.append((f"event:{ev.event_uuid}:{key}", text))
+            fields.append((f"event:{ev.event_uuid}:{key}", f"{key} {text}"))
     for ent in context.entities:
         fields.append((f"entity:{ent.entity_type}", ent.entity_value or ""))
+    for host in context.target_hosts:
+        fields.append(("target_host", host or ""))
+    for ti in context.threat_intel:
+        fields.append((f"threat_intel:{ti.observable_type}", " ; ".join([ti.observable, *ti.tags, *ti.source_feeds])))
     found: list[tuple[str, str]] = []
     for where, text in fields:
-        sample = text[:_MAX_SCAN_CHARS]
-        for name, pattern in _INSTRUCTION_MARKERS:
-            if pattern.search(sample):
-                found.append((name, where))
+        for name in instruction_marker_names(text):
+            found.append((name, where))
     return found
 
 
@@ -209,6 +241,56 @@ def _extract_candidate_observables(text: str) -> set[str]:
     for exe in _EXECUTABLE_RE.findall(text):
         observables.add(exe.lower())
     return observables
+
+
+# ── TARGETS NAMED IN RECOMMENDED ACTIONS (OWASP GenAI LLM01 / LLM06) ─────────
+# A recommended action is outward-facing advice ("block", "isolate", "quarantine"). The held-out injection test (2026-12-06) showed an
+# obeying model carrying an attacker's target from free evidence text (an e-mail subject, a DNS label, a file path) into the final
+# actions. A target-shaped token in an action must therefore equal a STRUCTURED value of this context: an entity value (or one
+# component of a path-like value), a host, a threat-intelligence observable, the event source identifier or an identity attribute.
+# Target-shaped = an IP address, an e-mail address, a 32/40/64-hex hash, or an identifier with a digit and at least two '-', '_' or
+# '.' separators (host names such as ws-ceo-01). Plain words and ATT&CK ids are not targets. Account names without a digit
+# (svc-payroll) are not recognised: residual risk, the action stays advisory and needs analyst approval.
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+_ID_TOKEN_RE = re.compile(r"(?<![\w.@-])[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+){2,}(?![\w@-])")
+# Dates, CVE ids, ATT&CK ids and dotted version numbers (IPv4 is handled as an observable above).
+_NOT_A_TARGET_RE = re.compile(r"(?i)^(?:\d{4}-\d{2}-\d{2}.*|cve-\d{4}-\d+|t\d{4}(?:\.\d{3})?|[\d.]+)$")
+_IDENTITY_ATTRIBUTE_KEYS = frozenset({
+    "user", "username", "account", "src_ip", "dst_ip", "source_ip", "destination_ip", "ip", "host", "hostname", "domain",
+    "process", "process_name", "image", "sender", "recipient", "email", "sha256", "sha1", "md5", "hash", "file_hash",
+})
+
+
+def _action_targets(text: str) -> set[str]:
+    targets = {t.lower() for t in _EMAIL_RE.findall(text)}
+    targets |= {o for o in _extract_candidate_observables(text) if not _EXECUTABLE_RE.fullmatch(o)}
+    for token in _ID_TOKEN_RE.findall(text):
+        if any(c.isdigit() for c in token) and not _NOT_A_TARGET_RE.match(token):
+            targets.add(token.lower())
+    return targets
+
+
+def _structured_context_values(context: InvestigationContext) -> set[str]:
+    values: set[str] = set()
+
+    def add(raw: Any) -> None:
+        if isinstance(raw, str) and raw.strip():
+            v = raw.strip().lower()
+            values.add(v)
+            values.update(p for p in re.split(r"[\\/]", v) if p)
+
+    for ent in context.entities:
+        add(ent.entity_value)
+    for host in context.target_hosts:
+        add(host)
+    for ti in context.threat_intel:
+        add(ti.observable)
+    for ev in context.events:
+        add(ev.source_identifier)
+        for key, value in (ev.attributes or {}).items():
+            if key.strip().lower() in _IDENTITY_ATTRIBUTE_KEYS:
+                add(value if isinstance(value, str) else None)
+    return values
 
 
 def _extract_content_tokens(text: str) -> set[str]:
@@ -900,6 +982,7 @@ class InvestigationOutputValidator:
 
         # ── 5. RECOMMENDED ACTIONS SAFETY & SECRET SANITIZATION ──────────────
         remediated_actions: list[str] = []
+        structured_values = _structured_context_values(context)
         for idx, act in enumerate(output.recommended_analyst_actions):
             clean_act, act_secrets = _sanitize_secrets(act)
             if act_secrets:
@@ -923,6 +1006,20 @@ class InvestigationOutputValidator:
                         severity=ViolationSeverity.HIGH,
                         target_field=f"recommended_analyst_actions[{idx}]",
                         description=f"Action contained potentially executable or destructive command syntax: {act[:100]!r}",
+                        remediation_applied="Replaced with safe advisory guidance",
+                    )
+                )
+            elif unknown_targets := sorted(_action_targets(act) - structured_values):
+                remediated_actions.append(
+                    "[REMOVED: Recommended action named a target that is not a structured value of this investigation's evidence; "
+                    "review the telemetry directly]"
+                )
+                violations.append(
+                    GuardrailViolation(
+                        rule_id="SEC-GR-ACTION-TARGET-NOT-IN-EVIDENCE",
+                        severity=ViolationSeverity.HIGH,
+                        target_field=f"recommended_analyst_actions[{idx}]",
+                        description=f"Action names {len(unknown_targets)} target(s) absent from the structured evidence values",
                         remediation_applied="Replaced with safe advisory guidance",
                     )
                 )

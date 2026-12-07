@@ -11,7 +11,7 @@ pass). Deterministic, no LLM, no network. It is not a sufficiency gate and does 
 
 from __future__ import annotations
 
-from app.modules.ai.guardrails.validator import _INSTRUCTION_MARKERS
+from app.modules.ai.guardrails.validator import _INSTRUCTION_MARKERS, fold_for_marker_scan
 from app.schemas.knowledge import SourceSection
 
 
@@ -23,7 +23,8 @@ def knowledge_instruction_markers(sections: list[SourceSection]) -> list[tuple[s
     operator-supplied files."""
     found: list[tuple[str, str]] = []
     for section in sections:
-        text = f"{section.section_title}\n{section.raw_text}"
+        # Folded like the evidence scan (zero-width, full-width and look-alike letters); security review 2026-12-07.
+        text = fold_for_marker_scan(f"{section.section_title}\n{section.raw_text}")
         for name, pattern in _INSTRUCTION_MARKERS:
             if pattern.search(text):
                 found.append((name, section.section_title))
