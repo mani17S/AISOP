@@ -1,26 +1,29 @@
 # Detection coverage and telemetry requirements (endpoint rule table)
 
-Generated from `backend/app/modules/correlation/mitre_endpoint.py` (table `endpoint-attack-v3`) by `backend/scripts/detection_coverage.py`; a test regenerates it and fails if this file differs. Do not edit by hand.
+Generated from `backend/app/modules/correlation/mitre_endpoint.py` (table `endpoint-attack-v4`) by `backend/scripts/detection_coverage.py`; a test regenerates it and fails if this file differs. Do not edit by hand.
 
 ## What this is for
 A rule can only fire if the telemetry it reads exists. Before a pilot, a detection engineer checks that each source below is collected and forwarded in the form the rules read. This document lists the rules that exist and the logging they depend on; it is **not** a claim that a technique is detected.
 
 Measured result, for context (`docs/10_Research/Detection_Engineering_Evaluation.md`): on the held-out half of public attack captures labelled by their own authors, the rules recovered 11 of 34 documented techniques (32%; interval about 19% to 49%). Lateral movement, Kerberos and in-memory techniques are mostly not covered, and several captures lacked the telemetry altogether.
 
-The table has 40 rules covering 37 techniques: T1003.001, T1003.002, T1003.003, T1012, T1021.002, T1021.006, T1037.001, T1047, T1053.005, T1055, T1059.001, T1069.001, T1069.002, T1070.001, T1087.002, T1105, T1136.001, T1140, T1197, T1204.002, T1218.001, T1218.002, T1218.003, T1218.004, T1218.005, T1218.007, T1218.008, T1218.009, T1218.010, T1218.011, T1220, T1490, T1518, T1543.003, T1547.001, T1548.002, T1562.002.
+The table has 50 rules covering 42 techniques: T1003.001, T1003.002, T1003.003, T1003.006, T1012, T1021.002, T1021.006, T1036.005, T1037.001, T1047, T1053.005, T1055, T1059.001, T1069.001, T1069.002, T1070.001, T1087.002, T1105, T1135, T1136.001, T1140, T1197, T1204.002, T1218.001, T1218.002, T1218.003, T1218.004, T1218.005, T1218.007, T1218.008, T1218.009, T1218.010, T1218.011, T1220, T1490, T1505.003, T1518, T1543.003, T1547.001, T1548.002, T1562.002, T1562.004.
 
 ## Logging to enable, and how many rules depend on it
 | Telemetry | Rules |
 |---|---|
-| Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | 35 |
+| Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | 41 |
 | Sysmon event 13 (registry value set) | 3 |
+| Sysmon event 1 with ParentImage | 2 |
+| Sysmon event 11 (file create) | 2 |
 | Process creation (Sysmon event 1 or Windows Security 4688); the command line is not needed | 1 |
-| Sysmon event 1 with ParentImage | 1 |
 | Sysmon event 10 (process access) with lsass.exe not excluded by the Sysmon configuration | 1 |
-| Sysmon event 11 (file create) | 1 |
 | Sysmon event 8 (CreateRemoteThread) | 1 |
+| Sysmon events 12 and 13 (registry key create and value set) | 1 |
 | Windows Security event 1102 (audit log cleared; logged by default) | 1 |
+| Windows Security event 4662 on domain controllers (Directory Service Access auditing) | 1 |
 | Windows Security event 4719 (audit policy change; subcategory Audit Policy Change) | 1 |
+| Windows Security events 4698 and 4702 (scheduled task created or updated; Other Object Access auditing) | 1 |
 
 Notes a detection engineer should act on:
 - Most rules read **process creation with the command line**. On Windows that means Sysmon event 1, or Security event 4688 with the policy "Include command line in process creation events" enabled. One public capture shows an attacker turning that policy off, and the table has a rule for it (`EP-T1562.002-LOGGING-DISABLE-COMMAND`), but the change is only visible if it was logged before it took effect.
@@ -71,3 +74,13 @@ Notes a detection engineer should act on:
 | `EP-T1105-CERTUTIL-DOWNLOAD` | T1105 Ingress Tool Transfer | command-and-control | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | certutil fetching from a URL; the file's content is not examined. |
 | `EP-T1140-CERTUTIL-DECODE` | T1140 Deobfuscate/Decode Files or Information | defense-evasion | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | certutil decoding a file; legitimate certificate work rarely uses -decode. |
 | `EP-T1197-BITS-TRANSFER` | T1197 BITS Jobs | defense-evasion, persistence | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | bitsadmin transfer or Start-BitsTransfer; software updaters use BITS. |
+| `EP-T1105-CERTUTIL-DOWNLOAD-IN-COMMAND` | T1105 Ingress Tool Transfer | command-and-control | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | A command line (for example a shell or script host) that itself invokes certutil with -urlcache or -verifyctl; the same limits as the certutil process rule, and the transfer may not have run or succeeded. |
+| `EP-T1003.001-LSASS-DUMP-FILE` | T1003.001 OS Credential Dumping: LSASS Memory | credential-access | Sysmon event 11 (file create) | A file named lsass*.dmp was created (Sysmon event 11) by a process other than Windows Error Reporting; a support engineer's crash dump looks the same, and nothing shows the dump was read afterwards. |
+| `EP-T1003.002-HIVE-FILE-COPY` | T1003.002 OS Credential Dumping: Security Account Manager | credential-access | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | A command line naming the SAM, SECURITY or SYSTEM hive file inside a volume shadow copy, or esentutl copying a hive file; backup tooling can do this, and nothing shows the copy was read afterwards. |
+| `EP-T1003.006-DCSYNC-REPLICATION-RIGHT` | T1003.006 OS Credential Dumping: DCSync | credential-access | Windows Security event 4662 on domain controllers (Directory Service Access auditing) | Windows Security 4662 naming a directory-replication extended right (Get-Changes, Get-Changes-All, Get-Changes-In-Filtered-Set) by an account that is not a computer account (name not ending in $). Needs Directory Service Access auditing on domain controllers; directory synchronisation service accounts do this legitimately. |
+| `EP-T1036.005-OS-PROCESS-NAME-OUTSIDE-WINDOWS` | T1036.005 Masquerading: Match Legitimate Resource Name or Location | defense-evasion | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | A process carrying the name of a core Windows process (svchost, lsass, csrss, services, smss, wininit, winlogon, spoolsv, taskhostw) started from a path outside the Windows directory. The path is read from Windows Security 4688 NewProcessName or from an absolute path at the start of the command line; a bare name is not judged. |
+| `EP-T1135-NET-VIEW-OR-SHARE` | T1135 Network Share Discovery | discovery | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | net view, or net share without creating or deleting a share; administrators list shares. |
+| `EP-T1053.005-TASK-REGISTERED-EVENT` | T1053.005 Scheduled Task/Job: Scheduled Task | execution, persistence, privilege-escalation | Windows Security events 4698 and 4702 (scheduled task created or updated; Other Object Access auditing) | Windows Security 4698 (scheduled task created) or 4702 (scheduled task updated) by an account that is not a computer account (name not ending in $), which also records tasks created or changed remotely. Needs Other Object Access auditing; installers and per-user updaters create tasks under user accounts, and the task's action is not judged. Changes by a computer account (Windows' own task maintenance) are not mapped, so an attacker acting as SYSTEM is missed. |
+| `EP-T1562.002-EVENTLOG-REGISTRY` | T1562.002 Impair Defenses: Disable Windows Event Logging | defense-evasion | Sysmon events 12 and 13 (registry key create and value set) or Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | The MiniNt control key created, the EventLog service start type set to disabled, or a log's File path changed (Sysmon event 12 or 13, or reg.exe add). Administrators relocate log files; the rule does not show that events were lost. |
+| `EP-T1562.004-FIREWALL-OPEN-OR-OFF` | T1562.004 Impair Defenses: Disable or Modify System Firewall | defense-evasion | Process creation with command line (Sysmon event 1, or Windows Security 4688 with command-line auditing on) | netsh adding a firewall allow rule, program or port, or turning a firewall profile off; Set-NetFirewallProfile -Enabled False. Installers add firewall rules routinely; the rule's content is not judged. |
+| `EP-T1505.003-WEB-SERVER-SPAWNS-SHELL` | T1505.003 Server Software Component: Web Shell | persistence | Sysmon event 1 with ParentImage | A web server worker (IIS w3wp, Apache httpd, nginx, php-cgi, Exchange UMWorkerProcess) started a command interpreter (Sysmon event 1 with ParentImage). Some web applications legitimately shell out; the rule does not identify the web shell file. |

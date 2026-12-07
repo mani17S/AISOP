@@ -1,11 +1,12 @@
 r"""
-Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v3``), same contract as ``mitre`` (attack-map-v1, ADR-009).
+Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v4``), same contract as ``mitre`` (attack-map-v1, ADR-009).
 
 Why a third table: the original six rules recovered 0 of 50 techniques documented by the authors of public attack captures (OTRF Security-Datasets,
 2026-11-24 baseline, docs/10_Research/Detection_Engineering_Evaluation.md). This table is written from the public definitions of each technique (what the
 technique IS and the canonical way it appears in process and registry telemetry), NOT from tool names. It was developed on one half of the public datasets and
-scored once on the other half after being frozen as ``endpoint-attack-v1``. ``v2`` adds one rule (EP-T1204.002, ADR-019); ``v3`` narrows the wevtutil clear rule to the subcommand position (an export of a file named cl.evtx no longer fires). Neither is covered by the held-out
-score does not cover; the published score stays tied to the v1 file hash.
+scored once on the other half after being frozen as ``endpoint-attack-v1``. ``v2`` adds one rule (EP-T1204.002, ADR-019); ``v3`` narrows the wevtutil clear rule to the subcommand position (an export of a file named cl.evtx no longer fires);
+``v4`` (2026-12-07) adds ten rules, see docs/10_Research/ATTACK_Mapping_Improvement_2026-12-07.md. None of v2 to v4 is covered by the held-out score;
+the published held-out score stays tied to the v1 file hash.
 
 Rule kinds, stated so a reader knows how much each one proves:
 * command-line rules: a named system binary run with arguments that are the technique's defining form (``schtasks /create``, ``reg save hklm\sam``). They
@@ -25,7 +26,7 @@ from typing import Callable, Optional
 from app.modules.correlation.mitre import Rule, map_techniques
 from app.modules.correlation.models import CorrelationEvent, MitreMapping
 
-ENDPOINT_MAPPING_VERSION = "endpoint-attack-v3"
+ENDPOINT_MAPPING_VERSION = "endpoint-attack-v4"
 
 _Match = Callable[[list[CorrelationEvent]], list[CorrelationEvent]]
 _I = re.IGNORECASE
@@ -161,6 +162,110 @@ _TACT_PROXY = ("defense-evasion",)
 _PROXY = "System Binary Proxy Execution: "
 
 
+def _basename(path: str) -> str:
+    return path.lower().replace("/", "\\").rsplit("\\", 1)[-1]
+
+
+_INTERPRETERS = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe"})
+
+
+def _parent_spawns(parents: frozenset[str]) -> _Match:
+    """Sysmon event 1 whose child is a command interpreter and whose ParentImage file name is in ``parents``."""
+    return lambda evs: [e for e in evs if _is(e, "sysmon", "1") and e.process_name in _INTERPRETERS and _basename(_sf(e, "ParentImage")) in parents]
+
+
+_LSASS_DUMP = re.compile(r"(?i)(?:^|\\)lsass[^\\]*\.dmp$")
+
+
+def _lsass_dump_file(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    return [e for e in evs if _is(e, "sysmon", "11") and (e.process_name or "") != "werfault.exe" and _LSASS_DUMP.search(_sf(e, "TargetFilename"))]
+
+
+# Directory replication extended rights (DS-Replication-Get-Changes, -Get-Changes-All, -Get-Changes-In-Filtered-Set), as published by Microsoft.
+_REPLICATION_RIGHTS = re.compile(r"(?i)1131f6aa-9c07-11d1-f79f-00c04fc2dcd2|1131f6ad-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c")
+
+
+def _dcsync(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    return [e for e in evs if _is(e, "windows_security", "4662") and _REPLICATION_RIGHTS.search(_sf(e, "Properties")) and not (e.user or "").endswith("$")]
+
+
+def _task_registered_by_user(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    return [e for e in evs if e.source_type == "windows_security" and e.source_event_id in ("4698", "4702") and e.user and not e.user.endswith("$")]
+
+
+_CORE_PROCESS_NAMES =frozenset({"svchost.exe", "lsass.exe", "csrss.exe", "services.exe", "smss.exe", "wininit.exe", "winlogon.exe", "spoolsv.exe", "taskhostw.exe"})
+_LEADING_PATH = re.compile(r"^\s*\"?([a-z]:\\[^\"]*?\.exe)(?=[\s\"]|$)", _I)
+_WINDOWS_DIR = re.compile(r"(?i)^[a-z]:\\windows\\")
+
+
+def _masquerade(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    out = []
+    for e in evs:
+        if e.process_name not in _CORE_PROCESS_NAMES or not any(_is(e, s, i) for s, i in _PROC_CREATE):
+            continue
+        path = _sf(e, "NewProcessName")
+        if not path:
+            m = _LEADING_PATH.match(e.command_line or "")
+            path = m.group(1) if m else ""
+        path = path.replace("/", "\\")
+        if path and _basename(path) == e.process_name and re.match(r"(?i)^[a-z]:\\", path) and not _WINDOWS_DIR.match(path):
+            out.append(e)
+    return out
+
+
+_EVENTLOG_KEY = re.compile(r"(?i)\\(?:currentcontrolset|controlset\d{3})\\(?:control\\minint$|services\\eventlog\\(?:start$|[^\\]+\\file$))")
+
+
+def _eventlog_registry(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    out = []
+    for e in evs:
+        if not (_is(e, "sysmon", "12") or _is(e, "sysmon", "13")) or "delete" in _sf(e, "EventType").lower():
+            continue
+        key = _sf(e, "TargetObject")
+        m = _EVENTLOG_KEY.search(key)
+        if not m:
+            continue
+        if key.lower().endswith("\\eventlog\\start") and "0x00000004" not in _sf(e, "Details").lower():
+            continue  # only the start type set to disabled
+        if key.lower().endswith("\\minint") and not _is(e, "sysmon", "12"):
+            continue  # the key's creation is the technique
+        out.append(e)
+    return out
+
+
+_ADD = re.compile(r"\badd\b", _I)
+_MININT = re.compile(r"\\control\\minint\b", _I)
+_EVENTLOG_SUBKEY = re.compile(r"\\services\\eventlog\\\S", _I)
+_EVENTLOG_WORD = re.compile(r"\\services\\eventlog\b", _I)
+_V_FILE = re.compile(r"/v\s+\"?file\b", _I)
+_V_START = re.compile(r"/v\s+\"?start\"?\s", _I)
+_D_DISABLED = re.compile(r"/d\s+\"?(?:4|0x0*4)\b", _I)
+
+
+def _after(rx: re.Pattern, text: Optional[str]) -> Optional[str]:
+    m = rx.search(text) if text is not None else None
+    return text[m.end():] if m else None
+
+
+def _eventlog_reg_cmd(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    """reg.exe add creating the MiniNt key, changing a log's File value, or setting the EventLog start type to 4 (disabled).
+
+    Ordered single-pattern searches (leftmost match of each step) instead of one expression with several ``.*``: the combined
+    expression took over 10 s on a crafted 10,000-character command line; this stays linear in the command-line length."""
+    out = []
+    for e in evs:
+        if e.process_name not in _REG or not e.command_line:
+            continue
+        rest = _after(_ADD, e.command_line)
+        if rest is None:
+            continue
+        if (_MININT.search(rest)
+                or _after(_V_FILE, _after(_EVENTLOG_SUBKEY, rest)) is not None
+                or _after(_D_DISABLED, _after(_V_START, _after(_EVENTLOG_WORD, rest))) is not None):
+            out.append(e)
+    return out
+
+
 def _R(rule_id: str, tid: str, name: str, tactics: tuple[str, ...], limitation: str, match: _Match) -> Rule:
     return Rule(rule_id, tid, name, tactics, limitation, match)
 
@@ -281,6 +386,48 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
     _R("EP-T1197-BITS-TRANSFER", "T1197", "BITS Jobs", ("defense-evasion", "persistence"),
        "bitsadmin transfer or Start-BitsTransfer; software updaters use BITS.",
        _either(_cmd(frozenset({"bitsadmin.exe"}), r"/transfer|/addfile"), _cmd(_PS, r"start-bitstransfer"))),
+    # ---- endpoint-attack-v4 (2026-12-07, docs/10_Research/ATTACK_Mapping_Improvement_2026-12-07.md). Written from the technique definitions; NOT held-out
+    # evaluated: both halves of the public captures had already been scored before these rules were written.
+    _R("EP-T1105-CERTUTIL-DOWNLOAD-IN-COMMAND", "T1105", "Ingress Tool Transfer", ("command-and-control",),
+       "A command line (for example a shell or script host) that itself invokes certutil with -urlcache or -verifyctl; the same limits as the certutil process rule, "
+       "and the transfer may not have run or succeeded.", _any_cmd(r"\bcertutil(?:\.exe)?\"?\s+(?:\S+\s+)*?[-/](?:urlcache|verifyctl)\b")),
+    _R("EP-T1003.001-LSASS-DUMP-FILE", "T1003.001", "OS Credential Dumping: LSASS Memory", ("credential-access",),
+       "A file named lsass*.dmp was created (Sysmon event 11) by a process other than Windows Error Reporting; a support engineer's crash dump looks the same, and "
+       "nothing shows the dump was read afterwards.", _lsass_dump_file),
+    _R("EP-T1003.002-HIVE-FILE-COPY", "T1003.002", "OS Credential Dumping: Security Account Manager", ("credential-access",),
+       "A command line naming the SAM, SECURITY or SYSTEM hive file inside a volume shadow copy, or esentutl copying a hive file; backup tooling can do this, "
+       "and nothing shows the copy was read afterwards.",
+       _either(_any_cmd(r"harddiskvolumeshadowcopy\d+[\\/]windows[\\/]system32[\\/]config[\\/](?:sam|security|system)\b"),
+               _cmd(frozenset({"esentutl.exe"}), r"[/-]y\b.*[\\/]config[\\/](?:sam|security|system)\b"))),
+    _R("EP-T1003.006-DCSYNC-REPLICATION-RIGHT", "T1003.006", "OS Credential Dumping: DCSync", ("credential-access",),
+       "Windows Security 4662 naming a directory-replication extended right (Get-Changes, Get-Changes-All, Get-Changes-In-Filtered-Set) by an account that is not a "
+       "computer account (name not ending in $). Needs Directory Service Access auditing on domain controllers; directory synchronisation service accounts do this legitimately.",
+       _dcsync),
+    _R("EP-T1036.005-OS-PROCESS-NAME-OUTSIDE-WINDOWS", "T1036.005", "Masquerading: Match Legitimate Resource Name or Location", ("defense-evasion",),
+       "A process carrying the name of a core Windows process (svchost, lsass, csrss, services, smss, wininit, winlogon, spoolsv, taskhostw) started from a path outside the "
+       "Windows directory. The path is read from Windows Security 4688 NewProcessName or from an absolute path at the start of the command line; a bare name is not judged.",
+       _masquerade),
+    _R("EP-T1135-NET-VIEW-OR-SHARE", "T1135", "Network Share Discovery", ("discovery",),
+       "net view, or net share without creating or deleting a share; administrators list shares.", _cmd(_NET, r"\bview\b|\bshare\b(?!.*(?:=|\s/delete\b))")),
+    _R("EP-T1053.005-TASK-REGISTERED-EVENT", "T1053.005", "Scheduled Task/Job: Scheduled Task", ("execution", "persistence", "privilege-escalation"),
+       "Windows Security 4698 (scheduled task created) or 4702 (scheduled task updated) by an account that is not a computer account (name not ending in $), which "
+       "also records tasks created or changed remotely. Needs Other Object Access auditing; installers and per-user updaters create tasks under user accounts, and "
+       "the task's action is not judged. Changes by a computer account (Windows' own task maintenance) are not mapped, so an attacker acting as SYSTEM is missed.",
+       _task_registered_by_user),
+    _R("EP-T1562.002-EVENTLOG-REGISTRY", "T1562.002", "Impair Defenses: Disable Windows Event Logging", ("defense-evasion",),
+       "The MiniNt control key created, the EventLog service start type set to disabled, or a log's File path changed (Sysmon event 12 or 13, or reg.exe add). "
+       "Administrators relocate log files; the rule does not show that events were lost.",
+       _either(_eventlog_registry, _eventlog_reg_cmd)),
+    _R("EP-T1562.004-FIREWALL-OPEN-OR-OFF", "T1562.004", "Impair Defenses: Disable or Modify System Firewall", ("defense-evasion",),
+       "netsh adding a firewall allow rule, program or port, or turning a firewall profile off; Set-NetFirewallProfile -Enabled False. Installers add firewall rules "
+       "routinely; the rule's content is not judged.",
+       _either(_cmd(frozenset({"netsh.exe"}), r"\bfirewall\s+(?:add\s+(?:rule|allowedprogram|portopening)\b|set\s+opmode\s+(?:mode\s*=\s*)?disable\b)"
+                                              r"|\badvfirewall\s+set\s+\S+\s+state\s+off\b"),
+               _cmd(_PS, r"set-netfirewallprofile\b.*-enabled\s+\$?(?:false|0)\b"))),
+    _R("EP-T1505.003-WEB-SERVER-SPAWNS-SHELL", "T1505.003", "Server Software Component: Web Shell", ("persistence",),
+       "A web server worker (IIS w3wp, Apache httpd, nginx, php-cgi, Exchange UMWorkerProcess) started a command interpreter (Sysmon event 1 with ParentImage). "
+       "Some web applications legitimately shell out; the rule does not identify the web shell file.",
+       _parent_spawns(frozenset({"w3wp.exe", "httpd.exe", "nginx.exe", "php-cgi.exe", "umworkerprocess.exe"}))),
 )
 
 

@@ -28,6 +28,9 @@ SYSMON_13 = "Sysmon event 13 (registry value set)"
 SYSMON_11 = "Sysmon event 11 (file create)"
 SEC_4719 = "Windows Security event 4719 (audit policy change; subcategory Audit Policy Change)"
 SEC_1102 = "Windows Security event 1102 (audit log cleared; logged by default)"
+SYSMON_12_13 = "Sysmon events 12 and 13 (registry key create and value set)"
+SEC_4662 = "Windows Security event 4662 on domain controllers (Directory Service Access auditing)"
+SEC_4698 = "Windows Security events 4698 and 4702 (scheduled task created or updated; Other Object Access auditing)"
 
 #: Rules that do not simply need process creation with a command line. Everything else is a command-line rule (PROC_CMD).
 TELEMETRY: dict[str, tuple[str, ...]] = {
@@ -41,6 +44,13 @@ TELEMETRY: dict[str, tuple[str, ...]] = {
     "EP-T1047-WMI-PROVIDER-SPAWN": (SYSMON_1,),
     "EP-T1021.006-WINRM-HOST-PROCESS": (PROC,),
     "EP-T1220-XSL-SCRIPT": (PROC_CMD,),
+    # endpoint-attack-v4 (2026-12-07)
+    "EP-T1003.001-LSASS-DUMP-FILE": (SYSMON_11,),
+    "EP-T1003.006-DCSYNC-REPLICATION-RIGHT": (SEC_4662,),
+    "EP-T1036.005-OS-PROCESS-NAME-OUTSIDE-WINDOWS": (PROC_CMD,),
+    "EP-T1053.005-TASK-REGISTERED-EVENT": (SEC_4698,),
+    "EP-T1562.002-EVENTLOG-REGISTRY": (SYSMON_12_13, PROC_CMD),
+    "EP-T1505.003-WEB-SERVER-SPAWNS-SHELL": (SYSMON_1,),
 }
 
 
