@@ -1,0 +1,59 @@
+# Threat-intelligence coverage, measured offline (2026-12-07)
+
+Purpose: replace "coverage NOT MEASURED" in panel claim C4 ("Enriches IOCs with threat intelligence") with a number, and check again that threat intelligence never changes a verdict. Threat intelligence is reference context about an indicator, never observed evidence (ADR-011); this measurement does not change that.
+
+## Method
+- Tool: `backend/evaluation_tools/ti_coverage_eval.py` (new). No network, no model, no database. No external provider (AbuseIPDB, OTX, VirusTotal, MISP) is constructed or called.
+- Feeds: the offline directory the app loads (`data/feeds`, `LOCAL_TI_FEED_DIR`) with the default freshness limit of 24 hours. At the run it held **Feodo Tracker: 5 IPs** and **Tor exit nodes: 1,299 IPs**, both retrieved 2026-11-20, so both were **stale** (any match would have been reported as a stale match).
+- Extraction: the product's own pipeline (`correlation.workflow.analyze`), not a separate extractor.
+- Two product paths are measured, because they look up different things:
+  - **Engine path** (case and investigation services): `InvestigationQueryService.enrich_entities_with_threat_intel` with `LocalThreatIntelEngine` over each incident's context entities of type `ip`, `domain`, `file_hash`. Offline the entities come from `analyze()`; the running app reads the stored extracted entities, so this is the closest offline proxy, not the identical input.
+  - **Multi-source path**: `analyze(..., indicators=LocalFeedIndicatorProvider)`, which enriches entities on canonical observations (public IPs, domains, hashes; private and reserved addresses are never looked up; URLs are not looked up by the local provider).
+- Counting: distinct indicator values per corpus (lower-cased), split into public IP, private-or-reserved IP, domain, file hash and URL; an indicator "has a hit" if at least one local feed lists it. Incidents with at least one hit are counted per path.
+- Verdict invariance: per incident, verdict, reason codes, assessment SHA-256 and ATT&CK techniques with TI off versus on. Engine path: the same incident context evaluated by `evaluate_sufficiency` with and without the TI findings. Each path is checked twice: with the real feeds, and with a **planted control** that lists every extracted indicator as malicious (in memory only), so the check is not passed merely because nothing matched.
+- Data: (a) synthetic: the 20 hand-authored ground-truth scenarios plus the three evidence-domain scenarios (23 units, 47 records); (b) the 80 readable OTRF Security-Datasets captures used in `Real_Format_Ingestion_Result.md` (96 listed, 16 unreadable on this host, 538,326 records, 534,539 accepted).
+- Unit tests for the counting logic: `backend/tests/unit/test_ti_coverage_eval.py` (includes an end-to-end case where an in-memory Tor list containing a scenario's address is counted as a hit on both paths without changing anything).
+
+## Results
+Raw output: `D:\AISOP-Backups\AISOP_Dev_Logs\ti_coverage_eval_20261207.json` (outside the repository).
+
+| Corpus / path | Distinct indicators | Public IP | Private/reserved IP | Domain | File hash | URL | With any TI hit | Incidents | Incidents with hit |
+|---|---|---|---|---|---|---|---|---|---|
+| Synthetic, engine | 16 | 2 | 5 | 2 | 7 | 0 | **0 (0%)** | 32 | 0 |
+| Synthetic, multi-source | 9 | 2 | 2 | 2 | 2 | 1 | **0 (0%)** | 32 | 0 |
+| OTRF 80 captures, engine | 1,425 | 114 | 64 | 60 | 1,187 | 0 | **0 (0%)** | 3,313 | 0 |
+| OTRF 80 captures, multi-source | 0 | 0 | 0 | 0 | 0 | 0 | n/a | 3,313 | 0 |
+
+Hits per feed: Feodo Tracker 0, Tor exit nodes 0, on every corpus and path.
+
+Verdict invariance (incidents compared, changes):
+
+| Check | Synthetic | OTRF |
+|---|---|---|
+| Engine path, real feeds | 32, 0 changed | 3,313, 0 changed |
+| Engine path, planted control (every indicator listed as malicious) | 32, 0 changed | 3,313, 0 changed |
+| Multi-source path, real feeds | 32, 0 changed | 3,313, 0 changed |
+| Multi-source path, planted control | 32, 0 changed (8 planted enrichments) | 3,313, 0 changed (0 planted enrichments: vacuous) |
+
+Run time about 25 minutes for the OTRF corpus (three pipeline passes per capture).
+
+## Interpretation
+- **Coverage on this data is zero, and that is the expected, honest result.** The local feeds are tiny (1,304 IPs, no domains, no hashes, no URLs) and are a 2026 snapshot; the OTRF captures are lab simulations from about 2019 to 2020 whose attacker infrastructure was never on these lists, and the synthetic scenarios use invented values and documentation address ranges. No local feed can match a file hash or a domain, and 1,247 of the 1,425 OTRF indicators are hashes or domains. A non-zero number here would have been suspicious.
+- **The mechanism works when an indicator is listed.** The unit test shows a listed address counted as a hit on both paths, and the planted control produced enrichments on the evidence-domain scenarios.
+- **TI never changed a verdict, reason code, assessment digest or ATT&CK mapping**, including when every indicator was presented as malicious (engine path on 3,313 + 32 incidents; multi-source path on the 32 synthetic incidents that had observation entities). This is the ADR-011 property, now measured at scale rather than only in a unit test.
+- **Finding: the multi-source path sees no indicators on Sysmon or Windows Security data.** The canonical observations built for these sources carry no entities, so on the OTRF captures that path had nothing to look up (and its planted control is vacuous there). Enrichment for this data comes from the engine path only. The multi-source path enriches `aisop.evidence/1` envelopes (the evidence-domain scenarios). Not changed here.
+
+## Limits
+- Coverage is measured against two small, stale, IP-only offline feeds; it says nothing about what a current commercial or community feed would return. The external connectors were not called (by design: no live API calls).
+- No ground truth: a hit would show that a feed lists an indicator, not that the indicator was malicious in the incident.
+- The engine path offline reads indicators from `analyze()` incident contexts, not from the database-stored extracted entities the running app uses.
+- 16 of 96 OTRF captures were unreadable on this host and are excluded, as in the earlier measurements.
+- Distinct counts are per corpus; the same value in two captures counts once.
+
+## Reproduce
+From the repository root:
+```
+.venv\Scripts\python.exe backend\evaluation_tools\ti_coverage_eval.py --out D:\AISOP-Backups\AISOP_Dev_Logs\ti_coverage_eval_20261207.json
+.venv\Scripts\python.exe -m pytest backend\tests\unit\test_ti_coverage_eval.py -q
+```
+`--synthetic-only` skips the OTRF captures (seconds instead of about 25 minutes).
