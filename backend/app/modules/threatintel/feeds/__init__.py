@@ -13,7 +13,9 @@ from app.modules.threatintel.feeds.models import (
 from app.modules.threatintel.feeds.parsers import (
     BaseFeedParser,
     FeodoTrackerParser,
+    MalwareBazaarParser,
     TorExitNodeParser,
+    URLhausParser,
 )
 
 __all__ = [
@@ -23,5 +25,7 @@ __all__ = [
     "BaseFeedParser",
     "FeodoTrackerParser",
     "TorExitNodeParser",
+    "MalwareBazaarParser",
+    "URLhausParser",
     "LocalFeedManager",
 ]

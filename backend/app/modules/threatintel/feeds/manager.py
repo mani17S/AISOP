@@ -187,8 +187,11 @@ class LocalFeedManager:
         Scan a local directory for known threat intelligence feed files and load them.
 
         Supported feeds by filename pattern:
+        - Files containing 'bazaar' (e.g. malwarebazaar_recent.csv) -> MalwareBazaarParser
+        - Files containing 'urlhaus' (e.g. urlhaus_recent.csv) -> URLhausParser
         - Files containing 'feodo' (e.g. feodo_tracker.csv, feodo.csv) -> FeodoTrackerParser
         - Files containing 'tor' or 'exit' (e.g. tor_exit_nodes.txt, tor_exits.txt) -> TorExitNodeParser
+        The abuse.ch names are matched first, so a name such as 'urlhaus_history.csv' never reaches the 'tor' rule.
 
         Derives retrieved_at timestamp from the file modification time to enable
         accurate staleness detection without external network timestamps.
@@ -198,7 +201,12 @@ class LocalFeedManager:
         - Corrupt, invalid, or empty files log warnings and do not overwrite last-known-good datasets.
         """
         from pathlib import Path
-        from app.modules.threatintel.feeds.parsers import FeodoTrackerParser, TorExitNodeParser
+        from app.modules.threatintel.feeds.parsers import (
+            FeodoTrackerParser,
+            MalwareBazaarParser,
+            TorExitNodeParser,
+            URLhausParser,
+        )
 
         path = Path(feed_dir)
         results: dict[str, FeedParseResult] = {}
@@ -212,6 +220,8 @@ class LocalFeedManager:
             return results
 
         parser_specs: list[tuple[Callable[[str], bool], BaseFeedParser]] = [
+            (lambda name: "bazaar" in name.lower(), MalwareBazaarParser()),
+            (lambda name: "urlhaus" in name.lower(), URLhausParser()),
             (lambda name: "feodo" in name.lower(), FeodoTrackerParser()),
             (lambda name: "tor" in name.lower() or "exit" in name.lower(), TorExitNodeParser()),
         ]

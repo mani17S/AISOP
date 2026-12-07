@@ -126,7 +126,7 @@ def test_duplicate_descriptor_ids_are_rejected():
 # ── metadata honesty and no I/O ───────────────────────────────────────────────
 def test_registry_describes_only_what_exists_and_makes_no_unverified_claims():
     reg = SourceRegistry()
-    assert set(reg.ids()) == {"feodo_tracker", "tor_exit_nodes", "abuseipdb", "alienvault_otx", "virustotal"}  # no Shodan, RDAP, NVD or other deferred names
+    assert set(reg.ids()) == {"feodo_tracker", "tor_exit_nodes", "malwarebazaar", "urlhaus", "abuseipdb", "alienvault_otx", "virustotal"}  # no Shodan, RDAP, NVD or other deferred names
     for sid in reg.ids():
         d = reg.get(sid)
         if d.kind is SourceKind.EXTERNAL_API:
@@ -138,7 +138,7 @@ def test_registry_describes_only_what_exists_and_makes_no_unverified_claims():
 
 def test_local_feeds_are_described_as_they_behave_today():
     reg = SourceRegistry()
-    for sid in ("feodo_tracker", "tor_exit_nodes"):
+    for sid in ("feodo_tracker", "tor_exit_nodes", "malwarebazaar", "urlhaus"):
         d = reg.get(sid)
         assert d.kind is SourceKind.LOCAL_FEED and d.implemented and reg.state(sid) is SourceState.ENABLED
         assert reg.external_lookup_permitted(sid, ObservableType.IPV4, True) == (False, "not_external")

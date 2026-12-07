@@ -69,6 +69,10 @@ def _default_descriptors() -> tuple[SourceDescriptor, ...]:
                          implemented=True, terms_status=TermsStatus.NOT_APPLICABLE, lineage=("abuse.ch",), note="Local feed file; always on; offline."),
         SourceDescriptor("tor_exit_nodes", "Tor exit nodes", SourceKind.LOCAL_FEED, frozenset({ObservableType.IPV4, ObservableType.IPV6}),
                          implemented=True, terms_status=TermsStatus.NOT_APPLICABLE, lineage=("torproject",), note="Local feed file; always on; offline."),
+        SourceDescriptor("malwarebazaar", "MalwareBazaar (abuse.ch)", SourceKind.LOCAL_FEED, frozenset({ObservableType.SHA256, ObservableType.SHA1, ObservableType.MD5}),
+                         implemented=True, terms_status=TermsStatus.UNVERIFIED, lineage=("abuse.ch",), note="Local feed file (owner-downloaded export); always on when installed; offline."),
+        SourceDescriptor("urlhaus", "URLhaus (abuse.ch)", SourceKind.LOCAL_FEED, frozenset({ObservableType.IPV4, ObservableType.IPV6, ObservableType.DOMAIN}),
+                         implemented=True, terms_status=TermsStatus.UNVERIFIED, lineage=("abuse.ch",), note="Local feed file (owner-downloaded export); hosts only, no exact URLs; offline."),
         # External adapters: implemented, but off until the operator opts in and supplies a key.
         SourceDescriptor("abuseipdb", "AbuseIPDB", SourceKind.EXTERNAL_API, frozenset({ObservableType.IPV4, ObservableType.IPV6}), implemented=True,
                          terms_status=TermsStatus.UNVERIFIED, requires_credential=True, credential_setting="ABUSEIPDB_API_KEY", note="Adapter implemented (AbuseIPDBProvider). Needs operator opt-in, a key, and the private-network shield; terms unverified."),

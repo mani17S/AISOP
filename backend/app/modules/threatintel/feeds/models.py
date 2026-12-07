@@ -153,3 +153,7 @@ class FeedParseResult(BaseModel):
         description="Sample of parsing errors encountered",
     )
     metadata: FeedMetadata = Field(description="Freshness and origin metadata for this parse")
+    stats: dict[str, int] = Field(
+        default_factory=dict,
+        description="Parser-specific operational counters (e.g. rows skipped by an exclusion rule)",
+    )
