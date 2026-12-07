@@ -30,7 +30,7 @@ LIMITS: tuple[tuple[re.Pattern[str], int], ...] = (
 SMALL_BODY_LIMITS: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(r"^/api/v1/cases/?$"), 1024 * 1024),
     (re.compile(r"^/api/v1/cases/[^/]+/?$"), 1024 * 1024),
-    (re.compile(r"^/api/v1/cases/[^/]+/(assignments|lead|close|synthesize|investigations/synthesize|reports/synthesize|investigations/multisource(/review)?)/?$"), 1024 * 1024),
+    (re.compile(r"^/api/v1/cases/[^/]+/(assignments|lead|close|synthesize|investigations/synthesize|reports/synthesize|investigations/multisource(/review)?|detections/review)/?$"), 1024 * 1024),
     (re.compile(r"^/api/v1/(investigations|reports)/synthesize/?$"), 1024 * 1024),
     # The report formatter carries a full validation result plus its investigation context, the largest JSON body of this group.
     (re.compile(r"^/api/v1/reports/format/?$"), 8 * 1024 * 1024),

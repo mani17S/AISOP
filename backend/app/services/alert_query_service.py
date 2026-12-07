@@ -142,11 +142,13 @@ class AlertQueryService:
             )
 
         if search is not None and search.strip():
-            s = f"%{search.strip()}%"
+            # The keyword is literal text: escape LIKE metacharacters so '%' and '_' do not act as wildcards.
+            literal = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            s = f"%{literal}%"
             search_cond = (
-                NormalizedEventModel.event_id.ilike(s)
-                | NormalizedEventModel.provider.ilike(s)
-                | cast(NormalizedEventModel.normalized_payload, String).ilike(s)
+                NormalizedEventModel.event_id.ilike(s, escape="\\")
+                | NormalizedEventModel.provider.ilike(s, escape="\\")
+                | cast(NormalizedEventModel.normalized_payload, String).ilike(s, escape="\\")
             )
             conditions.append(search_cond)
 

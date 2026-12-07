@@ -508,6 +508,8 @@ class CaseService:
             return [], 0
 
         offset = (page - 1) * limit
+        if offset >= total:  # past the end: never send an unbounded OFFSET to the database (it overflows into a 500)
+            return [], total
         data_stmt = (
             select(CaseModel)
             .join(CaseAssignmentModel, CaseModel.id == CaseAssignmentModel.case_id)
@@ -1163,6 +1165,8 @@ class CaseService:
             return [], 0
 
         offset = (page - 1) * limit
+        if offset >= total:  # past the end: never send an unbounded OFFSET to the database (it overflows into a 500)
+            return [], total
         data_stmt = (
             select(NormalizedEventModel, CaseEvidenceModel)
             .join(CaseEvidenceModel, NormalizedEventModel.id == CaseEvidenceModel.evidence_id)
