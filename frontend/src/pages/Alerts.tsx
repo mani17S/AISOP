@@ -33,6 +33,7 @@ import { useTimeZone } from '../contexts/TimeZoneContext';
 import { TimePair } from '../components/TimePair';
 import { TriagePriorityBadge, TriagePrioritySection } from '../components/TriagePriority';
 import { describeIngestionLag, formatInstant } from '../utils/time';
+import { revealInvisible } from '../utils/revealInvisible';
 
 interface AlertsProps {
   onNavigateToCase?: (caseId: string) => void;
@@ -618,9 +619,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                     {alert.top_observables && alert.top_observables.length > 0 ? (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         {alert.top_observables.slice(0, 2).map((obs, i) => (
-                          <div key={i} className="observable-chip" title={`${obs.type}: ${obs.value}`}>
+                          <div key={i} className="observable-chip" title={`${obs.type}: ${revealInvisible(obs.value)}`}>
                             <span className="observable-type-tag">{obs.type}:</span>
-                            <span>{obs.value}</span>
+                            <span>{revealInvisible(obs.value)}</span>
                           </div>
                         ))}
                       </div>
@@ -860,7 +861,7 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToCase }) => {
                               <td>
                                 <span className="observable-type-tag">{obs.type}</span>
                               </td>
-                              <td className="font-mono break-all">{obs.value}</td>
+                              <td className="font-mono break-all">{revealInvisible(obs.value)}</td>
                               <td>
                                 <span className="badge badge-info">{obs.relevance || 'observed'}</span>
                               </td>

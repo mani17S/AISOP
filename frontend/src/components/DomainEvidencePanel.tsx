@@ -14,6 +14,7 @@
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { explainRecordCode } from '../utils/explain';
+import { revealInvisible } from '../utils/revealInvisible';
 import { ClassGlyph, EvidenceClassLegend, EvidenceClassMark } from './EvidenceClassMark';
 import {
   AnalystStatementView,
@@ -88,9 +89,9 @@ export const GraphSection: React.FC<{ graph: GraphView }> = ({ graph }) => (
           <tbody>
             {graph.edges.map((e, i) => (
               <tr key={`${e.subject}-${e.predicate}-${e.object}-${i}`}>
-                <td className="font-mono">{e.subject}</td>
+                <td className="font-mono">{revealInvisible(e.subject)}</td>
                 <td>{e.predicate}</td>
-                <td className="font-mono">{e.object}</td>
+                <td className="font-mono">{revealInvisible(e.object)}</td>
                 <td>{e.independent_support}</td>
                 <td>{e.sources.join(', ')}</td>
                 <td>{e.trust.map((t) => <EvidenceClassMark key={t} cls={t} />)}</td>
@@ -113,7 +114,7 @@ export const GraphSection: React.FC<{ graph: GraphView }> = ({ graph }) => (
             {graph.correlations.map((c, i) => (
               <tr key={`${c.observations.join('-')}-${i}`}>
                 <td>{c.counts_as_corroboration ? `Corroboration (${c.strength})` : 'Context only (weak)'}</td>
-                <td className="font-mono">{c.shared_entities.join(', ')}</td>
+                <td className="font-mono">{revealInvisible(c.shared_entities.join(', '))}</td>
                 <td>{Math.round(c.seconds_apart)}</td>
                 <td>{c.rationale}</td>
               </tr>
@@ -262,18 +263,34 @@ export const DomainEvidenceCounts: React.FC<{ counts: NonNullable<import('../typ
   </p>
 );
 
-const parseEvidenceText = (text: string): unknown[] => {
+/** The server accepts at most this many records per import (DomainEvidenceImportRequest.records max_length). */
+const MAX_IMPORT_RECORDS = 500;
+
+/**
+ * Parse a JSON or JSON Lines evidence file. Errors use fixed text only: the runtime's JSON SyntaxError message quotes part of
+ * the (untrusted) file, which must not be echoed back in an error.
+ */
+export const parseEvidenceText = (text: string): unknown[] => {
+  let items: unknown;
   try {
     const doc = JSON.parse(text);
-    const items = Array.isArray(doc) ? doc : doc && typeof doc === 'object' ? (doc as { evidence?: unknown }).evidence : undefined;
+    items = Array.isArray(doc) ? doc : doc && typeof doc === 'object' ? (doc as { evidence?: unknown }).evidence : undefined;
     if (!Array.isArray(items)) throw new Error('The file must be a JSON array, or an object with an "evidence" array.');
-    return items;
   } catch (e) {
-    if (e instanceof SyntaxError) {
-      return text.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
-    }
-    throw e;
+    if (!(e instanceof SyntaxError)) throw e;
+    items = text.split(/\r?\n/).map((line, index) => ({ line, index })).filter(({ line }) => line.trim()).map(({ line, index }) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        throw new Error(`The file is neither a JSON document nor valid JSON Lines (line ${index + 1} could not be read).`);
+      }
+    });
   }
+  const records = items as unknown[];
+  if (records.length > MAX_IMPORT_RECORDS) {
+    throw new Error(`The file has ${records.length} records; at most ${MAX_IMPORT_RECORDS} can be imported at once. Split it into smaller files.`);
+  }
+  return records;
 };
 
 export const DomainEvidenceImport: React.FC<{ caseId: string; caseClosed?: boolean; onImported?: () => void }> = ({ caseId, caseClosed, onImported }) => {

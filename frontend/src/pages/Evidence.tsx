@@ -12,6 +12,7 @@ import { NormalizedEventSummary } from '../types';
 import { ExhibitTag } from '../components/ExhibitTag';
 import { TimePair } from '../components/TimePair';
 import { SetupNotice, isAuthMessage } from '../components/SetupNotice';
+import { revealInvisible } from '../utils/revealInvisible';
 
 export interface EvidenceProps {
   initialEvents?: NormalizedEventSummary[];
@@ -191,7 +192,7 @@ export const Evidence: React.FC<EvidenceProps> = ({
                         </div>
                       )}
                     </td>
-                    <td data-label="Source host" className="font-mono">{evt.source_identifier || evt.source_type || 'N/A'}</td>
+                    <td data-label="Source host" className="font-mono">{revealInvisible(evt.source_identifier || evt.source_type) || 'N/A'}</td>
                     <td data-label="Severity">
                       <span className={`badge badge-${evt.severity || 'informational'}`}>
                         {evt.severity || 'info'}
@@ -201,7 +202,7 @@ export const Evidence: React.FC<EvidenceProps> = ({
                       <div style={{ fontWeight: 500 }}>{summaryText}</div>
                       {subjectText && (
                         <div className="font-mono" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          Subject: {subjectText}
+                          Subject: {revealInvisible(subjectText)}
                         </div>
                       )}
                     </td>
@@ -217,12 +218,12 @@ export const Evidence: React.FC<EvidenceProps> = ({
                                 border: '1px solid var(--border-color)',
                                 color: 'var(--text-secondary)',
                               }}
-                              title={`${entity.entity_type}: ${entity.entity_value}`}
+                              title={`${entity.entity_type}: ${revealInvisible(entity.entity_value)}`}
                             >
                               {entity.entity_type}:{' '}
-                              {entity.entity_value && entity.entity_value.length > 20
-                                ? `${entity.entity_value.slice(0, 20)}...`
-                                : entity.entity_value || 'N/A'}
+                              {entity.entity_value && revealInvisible(entity.entity_value).length > 20
+                                ? `${revealInvisible(entity.entity_value).slice(0, 20)}...`
+                                : revealInvisible(entity.entity_value) || 'N/A'}
                             </span>
                           ))}
                           {eventEntities.length > 3 && (
