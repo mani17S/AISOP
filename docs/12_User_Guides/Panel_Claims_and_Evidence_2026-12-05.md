@@ -8,7 +8,9 @@ Rules used to write this page:
 - Anything that could not be checked is marked UNVERIFIED. Measurements still to come are marked `[to be filled: ...]`.
 - Status words: **IMPLEMENTED+TESTED** (code exists and unit tests for it passed on 2026-12-05), **IMPLEMENTED** (code exists, no specific test or measurement cited), **PARTIAL** (part of the claim is built or measured, part is not), **NOT MEASURED** (the claim needs a measurement that has not been made).
 
-Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\python.exe -m pytest <files> -q`): 34 unit test files named below, **629 passed, 0 failed**. Latest full gate (HEAD `8b209e8`, 2026-12-06): backend unit suite 4,812 passed; integration 85 passed (`-m "not postgres and not ollama"`); frontend 356 tests passed, typecheck and build clean.
+Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\python.exe -m pytest <files> -q`): 34 unit test files named below, **629 passed, 0 failed**. Full gate of 2026-12-06 (HEAD `8b209e8`): integration 85 passed (`-m "not postgres and not ollama"`); frontend 356 tests passed, typecheck and build clean. Latest full backend unit run (2026-12-07, after the C5 rule change and the C4/C7 evaluation tools): **4,844 passed** (2 skipped, 1 xfailed).
+
+**Update 2026-12-07.** Four claims gained measurements: C4 (threat-intelligence coverage, `docs/10_Research/Threat_Intel_Coverage.md`), C5 (`endpoint-attack-v4`, `docs/10_Research/ATTACK_Mapping_Improvement_2026-12-07.md`), C7 (generation side, `docs/10_Research/RAG_Generation_Evaluation.md`) and C14 (cost comparison, `docs/10_Research/Cost_Comparison.md`). No status word moved between met and not met: C4, C5, C7 and C14 were already counted as met with a stated gap; the gap is now a measurement, and in C4's case the measurement is 0%. C12 and C15 stay PARTIAL.
 
 ## The abstract, split into claims
 
@@ -17,17 +19,17 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 | C1 | Supports SOC analysts during incident investigation | IMPLEMENTED+TESTED (no analyst study) |
 | C2 | Ingests prioritized security alerts | IMPLEMENTED+TESTED (ingestion keeps upstream severity; AISOP adds its own deterministic priority: per investigated incident, `prio-v1`, ADR-022; per queue alert before investigation, `triage-v1`, ADR-024, capped at 70 so no queue alert reaches P1; 2026-12-06) |
 | C3 | Extracts indicators of compromise (IOCs) | IMPLEMENTED+TESTED |
-| C4 | Enriches them with threat intelligence | IMPLEMENTED+TESTED (local feeds, all three paths); coverage NOT MEASURED |
-| C5 | Maps attacker behaviour to MITRE ATT&CK | IMPLEMENTED+TESTED, measured (recall is low) |
+| C4 | Enriches them with threat intelligence | IMPLEMENTED+TESTED (local feeds, all three paths); coverage MEASURED 2026-12-07: **0%** on both corpora (stale, IP-only feeds); TI changed 0 verdicts |
+| C5 | Maps attacker behaviour to MITRE ATT&CK | IMPLEMENTED+TESTED, measured (recall is low); `endpoint-attack-v4` 2026-12-07 raised recall on data that is NOT held out; unbiased held-out figure stays v1, 11 of 34 |
 | C6 | Generates contextual investigation reports | IMPLEMENTED+TESTED |
-| C7 | ...using Retrieval-Augmented Generation (RAG) | IMPLEMENTED+TESTED, retrieval measured; generation side NOT MEASURED |
+| C7 | ...using Retrieval-Augmented Generation (RAG) | IMPLEMENTED+TESTED, retrieval measured; generation side MEASURED 2026-12-07 (two small local models, 16 synthetic scenarios, proxy metric, stand-in retriever) |
 | C8 | Pluggable LLM; LLM-agnostic, common interface | IMPLEMENTED+TESTED |
 | C9 | Local models via Ollama (Qwen, Mistral, Llama) | IMPLEMENTED+TESTED (four models, same guardrails) |
 | C10 | Cloud-based LLMs through the common interface | IMPLEMENTED+TESTED (two cloud routes; only Cloudflare measured live) |
 | C11 | Suggests Sigma rules for analyst review | IMPLEMENTED+TESTED, measured (coverage is low by design) |
 | C12 | Emphasizes privacy | IMPLEMENTED+TESTED for the default flows; PARTIAL overall (documented gaps) |
 | C13 | Emphasizes modularity | IMPLEMENTED+TESTED |
-| C14 | Cost-effective deployment | IMPLEMENTED (zero-billing local deployment, verified; hosted AI off); cost not compared with alternatives |
+| C14 | Cost-effective deployment | IMPLEMENTED (zero-billing local deployment, verified; hosted AI off); licence, API and electricity cost compared with alternatives 2026-12-07 (not a TCO study, not feature-equivalent) |
 | C15 | Improves SOC investigation efficiency | PARTIAL: system timing measured; analyst efficiency NOT MEASURED |
 
 ---
@@ -121,24 +123,28 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 
 **How verified**
 - Tests: `test_threatintel_local_engine.py`, `test_ti_source_registry.py`, `test_threatintel_otx_virustotal.py`, `test_local_feed_indicator_provider.py` (passed 2026-12-05; the last checks that the verdict, assessment hash and ATT&CK techniques are identical with and without enrichment, and that private addresses are never looked up); further TI tests exist (`test_threatintel_orchestrator.py`, `test_threatintel_private_shield.py`, `test_threatintel_resilience.py`, `test_threatintel_investigation_integration.py`), not run for this page.
-- No measurement document for enrichment quality or coverage.
+- Coverage measured 2026-12-07, offline, no external provider called (`docs/10_Research/Threat_Intel_Coverage.md`, tool `backend/evaluation_tools/ti_coverage_eval.py`, test `test_ti_coverage_eval.py`). Feeds at the run: Feodo Tracker 5 IPs and Tor exit nodes 1,299 IPs, both retrieved 2026-11-20, so **stale** under the 24-hour limit.
+  - Synthetic (23 scenario units, 32 incidents): engine path 16 distinct indicators, multi-source path 9; **0 with a TI hit (0%)** on both.
+  - 80 OTRF captures (3,313 incidents): engine path 1,425 distinct indicators (1,187 hashes, 60 domains, 114 public IPs), **0 hits (0%)**; multi-source path **0 indicators** (the canonical observations built for Sysmon and Windows Security carry no entities, so that path has nothing to look up on this data).
+  - Verdict invariance: verdict, reason codes, assessment SHA-256 and ATT&CK techniques unchanged in **0 of 3,345 incidents changed** (3,313 + 32) with the real feeds, and also with a planted control that lists every extracted indicator as malicious (the multi-source planted control is vacuous on OTRF: 0 enrichments).
+  - Why 0%: the feeds are tiny, IP-only and a 2026 snapshot; the captures are lab simulations from about 2019 to 2020 and the synthetic scenarios use invented or documentation addresses; 1,247 of the 1,425 OTRF indicators are hashes or domains, which no local feed can match. A unit test shows a listed address is counted as a hit on both paths.
 
-**Status:** IMPLEMENTED+TESTED for local offline feeds on the case, investigation and multi-source paths. External connectors exist but are not wired into the running app. Coverage and usefulness NOT MEASURED. A reused multi-source result does not pick up a feed update until the analyst forces a rerun; with the optional analysis worker enabled and feeds loaded, the run stays in-process so the result never depends on the execution mode.
+**Status:** IMPLEMENTED+TESTED for local offline feeds on the case, investigation and multi-source paths. External connectors exist but are not wired into the running app. Coverage MEASURED: 0% on both corpora and both paths, for the reasons above; usefulness to an analyst NOT MEASURED. The ADR-011 property (TI never changes a verdict or mapping) is now measured at scale, not only in a unit test. A reused multi-source result does not pick up a feed update until the analyst forces a rerun; with the optional analysis worker enabled and feeds loaded, the run stays in-process so the result never depends on the execution mode.
 
 **Beyond the abstract**
 - **Threat intelligence is never evidence.** An enrichment is produced only for entities that appear in observed evidence, carries `TrustClass.TI_CONTEXT`, and never changes corroboration, sufficiency or ATT&CK mapping (`evidence_domains/ti.py`).
 - **Dual opt-in for any external lookup.** An external source is used only if the operator sets `TI_EXTERNAL_ENABLED`, lists the source in `TI_ENABLED_SOURCES`, and the query itself opts in; a configured key never enables a source; unknown sources fail closed; terms are recorded as `unverified` until read (`registry.py`).
 - **Bounded in the model context.** At most 4 TI findings per context, most severe first, so TI cannot push observed events out of the prompt (`docs/06_AI/AI_Latency.md`, `MAX_CONTEXT_TI_FINDINGS`).
 
-**Limit:** offline feeds are small; external connectors are off by default, not wired into the app and never tested against the live services; provider terms have not been read; nothing about enrichment quality is measured.
-**If challenged:** "Every investigation path enriches observed indicators from local offline feeds, shown as context and proven by test not to change the verdict or mapping; AbuseIPDB, OTX and VirusTotal connectors exist behind a dual opt-in, and I have not measured enrichment coverage."
+**Limit:** offline feeds are small, IP-only and were stale at the measurement (last retrieved 2026-11-20), so measured coverage on this data is 0%; the multi-source path sees no indicators on Sysmon or Windows Security data (enrichment there comes from the engine path only; not changed); the coverage figure says nothing about a current commercial or community feed; external connectors are off by default, not wired into the app and never tested against the live services; provider terms have not been read; the offline engine-path measurement reads `analyze()` contexts, a proxy for the stored entities the running app uses.
+**If challenged:** "The mechanism is built and tested on every path, but on my data it found nothing: 0 hits among 1,425 indicators from 80 public captures, because two small, stale, IP-only offline feeds cannot match 2019 lab infrastructure or file hashes. What I did measure at scale is that TI never changes a verdict: 0 of 3,345 incidents changed, even with every indicator planted as malicious."
 
 ---
 
 ## C5. Maps attacker behaviour to MITRE ATT&CK
 
 **Where**
-- Deterministic rule tables: `backend/app/modules/correlation/mitre.py`, `backend/app/modules/correlation/mitre_endpoint.py` (endpoint table, now `endpoint-attack-v3`), `backend/app/modules/evidence_domains/domain_attack.py`; policy `backend/app/modules/ai/guardrails/attack_policy.py`.
+- Deterministic rule tables: `backend/app/modules/correlation/mitre.py`, `backend/app/modules/correlation/mitre_endpoint.py` (endpoint table, now `endpoint-attack-v4`, 50 rules covering 42 techniques), `backend/app/modules/evidence_domains/domain_attack.py`; policy `backend/app/modules/ai/guardrails/attack_policy.py`.
 - ADR-009 (deterministic ATT&CK mapping), ADR-019 (office application starting an interpreter).
 
 **How verified**
@@ -146,16 +152,22 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 - `docs/10_Research/Detection_Engineering_Evaluation.md` (rules frozen before the held-out data was downloaded): held-out recovery at parent level **11 of 34 documented techniques (32%, Wilson 95% about 19% to 49%)**, exact **9 (26%)**; development side 24 (49%), described as optimistic. The held-out result describes `endpoint-attack-v1` only.
 - `Evaluation.md`: 0 of 5 benign synthetic scenarios produced a technique.
 - `Investigation_Effort_Benchmark.md`: **25 distinct techniques mapped, in 40 of 80 captures**.
-- `docs/10_Research/Detection_Coverage_and_Telemetry.md`: the endpoint table has 40 rules covering 37 techniques.
+- `docs/10_Research/Detection_Coverage_and_Telemetry.md` (regenerated 2026-12-07): the endpoint table has 50 rules covering 42 techniques (it had 40 rules and 37 techniques at `endpoint-attack-v3`).
+- `docs/10_Research/ATTACK_Mapping_Improvement_2026-12-07.md` (commit `805f6d6`): ten new deterministic rules (`endpoint-attack-v4`), each from the public ATT&CK definition, with benign look-alike tests. Baseline v3 against v4:
+  - 20 author-written scenarios: mandatory techniques recovered **3 of 20 to 6 of 20**; precision 0.67 to 0.78 (2 of 9 emitted outside the expected list); benign scenarios with a technique **0 of 5** in both.
+  - All 80 OTRF captures, parent level: **35 of 83 (42%) to 44 of 83 (53%)**; emitted pairs outside the documented technique 69 to 72; no technique recovered by v3 was lost.
+  - **NOT held out.** Misses on both OTRF halves and on the 20 scenarios were read while choosing which techniques to cover, so these gains are optimistic. The only unbiased ATT&CK figure is still the frozen `endpoint-attack-v1` held-out result, 11 of 34.
+  - Two rules were dropped after measurement because they only added emissions outside the labels (`whoami`, `services.exe` starting a shell).
+  - Review fix: the first form of the event-log registry rule backtracked badly on hostile input (10.8 s on 10,000 characters); it was rewritten to run in linear time, and a test now times every endpoint rule on a hostile 4,000-character command line.
 
-**Status:** IMPLEMENTED+TESTED and measured. Recall is low.
+**Status:** IMPLEMENTED+TESTED and measured. Recall is low; v4 improves it on data used during development, which is not an unbiased estimate.
 
 **Beyond the abstract**
 - **Mappings come only from evidence-backed rules.** The raw model scored MITRE macro F1 0.00 on 10 scenarios and gave a false technique on 2 of 2 benign scenarios (`Evaluation.md`, `llama3.1:8b`, raw output); this is the recorded reason model-proposed techniques are never accepted.
 - **Held-out protocol.** Split by the SHA-256 of the dataset id, rules frozen and hashed before the held-out side was downloaded, held-out run once (`Detection_Engineering_Evaluation.md`).
 
-**Limit:** about one in three documented techniques is recovered on held-out data; 40 of 80 captures get no technique at all.
-**If challenged:** "On public captures held out before the rules were frozen, the rules recover 11 of 34 documented techniques, about a third; they are built to be rarely wrong rather than to cover everything, and no technique fired on the benign scenarios."
+**Limit:** about one in three documented techniques is recovered on held-out data (v1); 40 of 80 captures got no technique in the 2026-12-05 benchmark (before v4; that benchmark was not re-run); the v4 gains are not held out and a new unbiased number needs a new labelled third-party source; there is no benign background corpus, so no false-positive rate exists; some misses come from typed fields the normaliser does not pass to the rules.
+**If challenged:** "On public captures held out before the rules were frozen, the rules recover 11 of 34 documented techniques, about a third. Ten rules added on 2026-12-07 raise that to 44 of 83 across all 80 captures and 6 of 20 on my scenarios, but I chose them after reading those misses, so that is not a held-out number and I do not quote it as one. No technique fired on the benign scenarios."
 
 ---
 
@@ -194,16 +206,21 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
   - First set, 36 answerable questions, production two-stage retrieval (cosine top 20, BM25 + reciprocal rank fusion, keep 5): Hit@1 **0.917**, Hit@3 1.000, MRR@5 **0.958**, nDCG@5 0.921, Recall@5 0.944. Cosine only: 0.833, 1.000, 0.912, 0.889, 0.949.
   - Independently written held-out set, 30 answerable: Hit@1 0.833 (re-ranked) vs 0.867 (cosine), Hit@3 1.000 vs 0.933, MRR@5 0.917 both. The document's own reading: "no worse, slightly better top-3", not "better".
   - Unanswerable questions still receive five chunks: **8 of 8**.
+- Generation side, first measurement 2026-12-07 (`docs/10_Research/RAG_Generation_Evaluation.md`, commit `4f72ec5`; tool `backend/evaluation_tools/rag_generation_eval.py`, test `test_rag_generation_eval.py`). Local Ollama only, no LLM judge; `qwen2.5:1.5b` and `llama3.2:3b`, 16 synthetic repository scenarios (17 incidents, 4 batches the gate rates INSUFFICIENT), each with and without five retrieved knowledge chunks, through the product's prompt builder, `GatedGenerator`, parser, validator and claim verifier.
+  - All 17 answers validated in every arm; 0 fallbacks; every claim cited only real events of its incident (raw citation validity 1.00); nothing dropped or demoted.
+  - Faithfulness proxy (valid citation, non-demoted grounding, no `contradicted`/`insufficient_evidence` verification): **0.647 to 0.765** (qwen 0.667 without / 0.647 with knowledge; llama 0.647 / 0.765). 25 to 35% of claims carry an assertion the verifier rates contradicted or insufficient: the citation points at the right event but the stated fact does not match it.
+  - Knowledge: **never cited as evidence** (0 claims), **never changed a gate verdict** (0); only 3 of 17 answers per model visibly referred to it.
+  - Abstention: **4 of 4** INSUFFICIENT batches refused by the gate before any model call, for both models.
 
-**Status:** IMPLEMENTED+TESTED; retrieval measured. Generation-side quality (faithfulness of a model answer to the chunks) NOT MEASURED.
+**Status:** IMPLEMENTED+TESTED; retrieval measured; generation side MEASURED on a small synthetic set with a proxy metric. Answer usefulness to an analyst NOT MEASURED.
 
 **Beyond the abstract**
 - **Retrieved text is untrusted.** Chunks go into a `<reference_knowledge>` block declared untrusted data, never instructions, and a chunk cannot become evidence (`Security_Parameters_2026-12-05.md`, `RAG_Retrieval_Evaluation.md`).
 - **Deterministic re-ranker.** BM25 + RRF, pure Python, no model and no network call, works with the LLM disabled (`RAG_Retrieval_Evaluation.md`).
 - **Source control and atomic re-indexing.** Path traversal blocked, Markdown-only whitelist, content hash per chunk, 768-dimension check, old chunks kept unless new ones succeed (`Security_Parameters_2026-12-05.md`).
 
-**Limit:** no similarity threshold in production (`min_similarity` 0.0), so unanswerable questions still bring five chunks; on the independent set no single threshold separates the groups. Small corpus, question sets written by language models, not analysts. Knowledge-base poisoning: since 2026-12-06 a knowledge document with injection markers is refused at ingest (`docs/06_AI/Knowledge_Poisoning_Control.md`); it is the same marker heuristic as the evidence guard, so it has the same limit.
-**If challenged:** "Retrieval finds the right document in the top three on both question sets; its real weakness is that it does not know when the knowledge base has no answer, and that is recorded as an open gap rather than hidden by a fitted threshold."
+**Limit:** no similarity threshold in production (`min_similarity` 0.0), so unanswerable questions still bring five chunks; on the independent set no single threshold separates the groups. Small corpus, question sets written by language models, not analysts. Knowledge-base poisoning: since 2026-12-06 a knowledge document with injection markers is refused at ingest (`docs/06_AI/Knowledge_Poisoning_Control.md`); it is the same marker heuristic as the evidence guard, so it has the same limit. Generation measurement limits: the faithfulness figure is a deterministic proxy, generous to claims without structured assertions, and no human judged the text; 17 to 18 claims per arm, so one claim moves it by about 6 points; one run per model, small models only; the `rag` arm used BM25 over the real knowledge base as a stand-in for the production cosine + BM25 retriever (the embedding model was not authorised for that run), and the database investigation path that wires retrieval in the product was not exercised; claims the verifier rates `contradicted` keep the grounding status `validated_reference` (3 to 5 per arm), with the contradicted verification shown separately on the claim in the report and UI, not folded into the grounding status (recorded for the owner, not changed).
+**If challenged:** "Retrieval finds the right document in the top three on both question sets; its real weakness is that it does not know when the knowledge base has no answer. On the generation side, two local models cited only real events, never used a knowledge chunk as evidence, and never spoke on an insufficient batch; but about a quarter to a third of their claims state a fact the cited event does not support, which the claim verifier flags. Citation validity alone would have overstated faithfulness."
 
 ---
 
@@ -351,14 +368,15 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 - `docs/11_Deployment/Cost_and_Billing.md` (2026-12-05): what can be billed in each configuration, and measured seconds per investigation for the deterministic path and for four local models.
 - One-command local deployment `scripts/deploy_local.ps1` (2026-12-05): database, local Ollama model, supervised backend, production frontend behind HTTPS on 127.0.0.1:8443. All checks OK, including "AI provider is a local model" and "services bound to loopback only".
 - `render.yaml` runs the hosted service with `LLM_ENABLED=false` since 2026-12-05 (owner decision), so the hosted demo cannot incur AI charges.
+- `docs/10_Research/Cost_Comparison.md` (2026-12-07, public prices read that day; licence, API and electricity only): for 100 investigations a month, AISOP with the local model costs **about $0** billed (electricity an **estimate**, under $0.01 typical, not metered); the same prompt (about 5,400 input + 600 output tokens, one call) on hosted APIs costs about **$0.05 to $14** per 100 depending on model; one provisioned Microsoft Security Copilot SCU is about **$2,920 a month** at Microsoft's published example rate; Splunk and Google SecOps are quote-based (not computable); Wazuh, TheHive Community, Cortex and Shuffle are $0 licence when self-hosted.
 
-**Status:** IMPLEMENTED for zero billing: AISOP is deployed locally with a local model and no paid service, and the hosted configuration has AI switched off. Cost has not been compared with any alternative, and no cost per investigation at production scale is measured.
+**Status:** IMPLEMENTED for zero billing: AISOP is deployed locally with a local model and no paid service, and the hosted configuration has AI switched off. Licence, API and electricity cost now compared with alternatives (2026-12-07). Not a total-cost-of-ownership study: hardware, staff time, setup and support are excluded, and no cost per investigation at production scale is measured.
 
 **Beyond the abstract**
 - **The whole deterministic investigation runs with the LLM off**, so the minimum deployment needs no GPU and no paid model (`Hosting_Plan.md`, `Investigation_Effort_Benchmark.md`).
 
-**Limit:** free tiers sleep and wake slowly (about a minute on Render), can change, and are suitable for a demo, not a SOC; launch is blocked by the project's own prelaunch gate (domain, operator details, legal review) per `Hosting_Plan.md`.
-**If challenged:** "It runs on a laptop CPU with no paid service, and the demo uses free tiers; I have not done a cost comparison with commercial tools, so I claim low cost, not measured savings."
+**Limit:** free tiers sleep and wake slowly (about a minute on Render), can change, and are suitable for a demo, not a SOC; launch is blocked by the project's own prelaunch gate (domain, operator details, legal review) per `Hosting_Plan.md`. The cost comparison is not feature-equivalent (commercial products have integrations, scale, support and threat intelligence AISOP lacks) and not a quality comparison; electricity is estimated, not metered; prices change.
+**If challenged:** "It runs on a laptop with no paid service. I compared licence and API cost with public prices: about $0 for AISOP locally, $0.05 to $14 per 100 investigations on hosted APIs, about $2,920 a month for one provisioned Security Copilot unit. Those products do far more, and hardware and staff are excluded, so I claim zero licence and inference billing, not savings against a commercial tool."
 
 ---
 
@@ -429,4 +447,4 @@ These were seen while preparing this page and are not changed by it:
 
 ## Sources read for this page
 
-`CLAUDE.md`; `docs/03_System_Design/ADR/README.md` and the headers of ADR-001, ADR-008, ADR-012; `docs/10_Research/Real_Format_Ingestion_Result.md`, `RAG_Retrieval_Evaluation.md`, `Evaluation.md`, `Detection_Rules_Evaluation.md`, `Investigation_Effort_Benchmark.md`, parts of `Detection_Engineering_Evaluation.md` and `Detection_Coverage_and_Telemetry.md`; `docs/06_AI/AI_Latency.md`, `Hosted_AI.md`, parts of `Limitations.md`; `docs/07_Security/Security_Parameters_2026-12-05.md`; `docs/11_Deployment/Hosting_Plan.md`; `render.yaml`; `backend/app/modules/threatintel/registry.py`; headers of `ai/llm/manager.py`, `ai/llm/locality.py`, `correlation/ledger.py`, `evidence_domains/ti.py`, `detection_engineering/sigma/generator.py`, `detection_engineering/validation/validator.py`, `services/detection_review.py`, `services/review_queue.py`, `services/pseudonymize.py`. Other ADRs were cited from the index only.
+`CLAUDE.md`; `docs/03_System_Design/ADR/README.md` and the headers of ADR-001, ADR-008, ADR-012; `docs/10_Research/Real_Format_Ingestion_Result.md`, `RAG_Retrieval_Evaluation.md`, `Evaluation.md`, `Detection_Rules_Evaluation.md`, `Investigation_Effort_Benchmark.md`, parts of `Detection_Engineering_Evaluation.md` and `Detection_Coverage_and_Telemetry.md`; `docs/06_AI/AI_Latency.md`, `Hosted_AI.md`, parts of `Limitations.md`; `docs/07_Security/Security_Parameters_2026-12-05.md`; `docs/11_Deployment/Hosting_Plan.md`; `render.yaml`; `backend/app/modules/threatintel/registry.py`; headers of `ai/llm/manager.py`, `ai/llm/locality.py`, `correlation/ledger.py`, `evidence_domains/ti.py`, `detection_engineering/sigma/generator.py`, `detection_engineering/validation/validator.py`, `services/detection_review.py`, `services/review_queue.py`, `services/pseudonymize.py`. Other ADRs were cited from the index only. Added 2026-12-07: `docs/10_Research/ATTACK_Mapping_Improvement_2026-12-07.md`, `Threat_Intel_Coverage.md`, `RAG_Generation_Evaluation.md`, `Cost_Comparison.md`.

@@ -161,7 +161,7 @@ D:\AISOP
 │   │   └── services/                  # Ingestion, case management, investigation synthesis
 │   └── tests/
 │       ├── conftest.py                # Isolated in-memory SQLite fixtures & fail-closed PostgreSQL guard
-│       ├── unit/                      # offline unit tests (4,812 passed on the 2026-12-06 run)
+│       ├── unit/                      # offline unit tests (4,844 passed on the 2026-12-07 run)
 │       └── integration/               # offline integration tests (85 passed) and PostgreSQL-marked tests (34 passed, 1 skipped on a disposable database)
 ├── frontend/
 │   ├── src/
@@ -291,10 +291,10 @@ Interactive API documentation:
 
 AISOP enforces a multi-tier testing strategy. All unit tests execute 100% offline using in-memory SQLite and mock transports without requiring Docker or Ollama.
 
-### 1. Backend Unit Test Suite (4,812 passed)
+### 1. Backend Unit Test Suite (4,844 passed)
 ```powershell
 uv run pytest backend/tests/unit -q
-# Result (2026-12-06 run at 8b209e8): 4812 passed, 0 failed
+# Result (2026-12-07 run): 4844 passed, 0 failed (2 skipped, 1 xfailed)
 ```
 
 ### 2. Backend Offline Integration Suite (85 Passing Tests)
@@ -323,7 +323,7 @@ npm test
 ```
 
 ### Test Scope & Invariant Summary:
-- **Recorded results (not a single summed total):** backend unit 4,812 passed (2026-12-06); offline integration 85 passed (2026-12-06); PostgreSQL 34 passed (1 skipped by design: the Alembic downgrade test; last run 2026-11-21); frontend 356 passed (2026-12-06). Earlier logs are kept under `D:\AISOP-Backups\AISOP_Dev_Logs_20261120\` (outside the repository). The PostgreSQL run needs the launcher `scripts/pg_verify.ps1`, which uses a disposable database only.
+- **Recorded results (not a single summed total):** backend unit 4,844 passed (2026-12-07; 2 skipped, 1 xfailed); offline integration 85 passed (2026-12-06); PostgreSQL 34 passed (1 skipped by design: the Alembic downgrade test; last run 2026-11-21); frontend 356 passed (2026-12-06). Earlier logs are kept under `D:\AISOP-Backups\AISOP_Dev_Logs_20261120\` (outside the repository). The PostgreSQL run needs the launcher `scripts/pg_verify.ps1`, which uses a disposable database only.
 - **Fail-Closed PostgreSQL Guard:** Tests targeting real PostgreSQL require an explicit disposable database URL (`TEST_DATABASE_URL=..._disposable`) and opt-in flag (`ALLOW_DESTRUCTIVE_POSTGRES_TESTS=1`). Protected databases (`aisop_dev`, `aisop_prod`, `postgres`) are rejected fail-closed to prevent accidental data loss.
 
 ---
