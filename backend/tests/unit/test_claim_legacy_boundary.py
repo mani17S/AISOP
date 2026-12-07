@@ -1,6 +1,8 @@
 """
 Task 1 closure: the legacy grounding path (citation existence + polarity + one-token overlap, ``InvestigationOutputValidator`` Tier 1/2) must stay a
-separate, clearly-legacy signal. It must never decide, influence or override the deterministic ``claim-verification-v1`` result.
+separate, clearly-legacy signal. It must never decide, influence or override the deterministic ``claim-verification-v1`` result. The reverse
+direction has one deliberate exception since 2026-12-07: a ``contradicted`` verification demotes the grounding to CONTRADICTED (validator rule
+3F, tests in ``test_claim_verification_grounding.py``); other outcomes never change it.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ def test_a_legacy_validated_claim_with_a_contradicted_verification_keeps_both_si
     got = _validate([c]).output.claims[0]
     assert got.verification.outcome == O.CONTRADICTED                           # authoritative deterministic result
     assert got.category == ClaimCategory.OBSERVED_FACT                          # legacy fields are reported as they are; the UI labels them "legacy grounding"
+    assert got.grounding_status == GroundingStatus.CONTRADICTED                 # rule 3F: a contradicted verification is never left "validated"
 
 
 def test_historical_payloads_without_the_new_fields_remain_valid_and_digest_stable():

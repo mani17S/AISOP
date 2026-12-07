@@ -476,7 +476,9 @@ class DeterministicReportSynthesizer:
                 )
                 if c.grounding_status == GroundingStatus.VALIDATED_REFERENCE:
                     confirmed_claims.append(claim_repr)
-                elif c.grounding_status in (GroundingStatus.ANALYST_REVIEW_REQUIRED,) or c.category == ClaimCategory.INFERENCE:
+                elif c.grounding_status == GroundingStatus.ANALYST_REVIEW_REQUIRED or (
+                    c.category == ClaimCategory.INFERENCE and c.grounding_status != GroundingStatus.CONTRADICTED
+                ):  # a contradicted claim, inference or not, is listed with the refuted claims
                     inferences.append(claim_repr)
                 else:
                     refuted_or_unsupported.append(claim_repr)

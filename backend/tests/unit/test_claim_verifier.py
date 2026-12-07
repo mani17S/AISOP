@@ -254,8 +254,9 @@ def test_the_validator_attaches_verification_only_to_claims_with_assertions_and_
     a, b = res.output.claims
     assert a.verification is None and a.assertions is None                                   # historical shape preserved
     assert b.verification is not None and b.verification.outcome == O.CONTRADICTED
-    # the legacy grounding fields are the unchanged ones (verification is additive, never a replacement)
+    # the claim without assertions keeps its legacy grounding; the contradicted one is demoted (rule 3F, 2026-12-07)
     assert a.grounding_status in (GroundingStatus.VALIDATED_REFERENCE, GroundingStatus.ANALYST_REVIEW_REQUIRED)
+    assert b.grounding_status == GroundingStatus.CONTRADICTED and b.confidence == 0.0
 
 
 def test_a_malformed_claim_does_not_affect_other_claims():

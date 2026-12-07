@@ -28,6 +28,7 @@ from app.modules.ai.context_builder.hasher import compute_context_sha256
 from app.modules.ai.response_parser.parser import InvestigationResponseParser
 from app.modules.ai.guardrails.sufficiency_gate import evidence_clusters_for_context
 from app.modules.ai.guardrails.claim_verifier import verify_claim
+from app.schemas.claim_verification import VerificationOutcome
 from app.schemas.contradiction import Materiality
 from app.modules.evidence.independence import independent_groups
 from app.schemas.sufficiency import EvidenceSufficiencyAssessment, SufficiencyVerdict
@@ -664,9 +665,33 @@ class InvestigationOutputValidator:
             remediated_claims.append(remediated_claim)
 
         # ── 3E. DETERMINISTIC CLAIM-TO-EVIDENCE VERIFICATION (Task 1, claim-assertion-v1) ────────────
-        # Independent of the legacy lexical grounding above (which is left untouched): only claims that carry structured assertions are
-        # verified, against the exact cited fields of THIS context. The model never judges its own claims. Failure here never fails validation.
+        # Only claims that carry structured assertions are verified, against the exact cited fields of THIS context. The model never judges
+        # its own claims. Failure here never fails validation.
         remediated_claims = _attach_claim_verification(remediated_claims, context, sufficiency)
+
+        # 3F. A claim whose assertions the verifier finds CONTRADICTED by the cited evidence is demoted exactly like a 3B outcome contradiction
+        # (status CONTRADICTED, confidence zeroed). The claim is kept, visibly demoted; it does not fail validation. insufficient_evidence and
+        # not_verifiable leave the lexical grounding as it is (an absent field, an uncited id or truncation is not a refutation).
+        for idx, c in enumerate(remediated_claims):
+            if c.verification is None or c.verification.outcome != VerificationOutcome.CONTRADICTED:
+                continue
+            if c.grounding_status == GroundingStatus.CONTRADICTED and c.confidence == 0.0:
+                continue
+            notes = c.analyst_notes or ""
+            if "[CONTRADICTED:" not in notes:
+                notes = (notes + " [CONTRADICTED: A structured assertion conflicts with the cited evidence field (claim verification)]").strip()
+            remediated_claims[idx] = c.model_copy(
+                update={"grounding_status": GroundingStatus.CONTRADICTED, "confidence": 0.0, "analyst_notes": notes}
+            )
+            violations.append(
+                GuardrailViolation(
+                    rule_id="SEC-GR-CLAIM-CONTRADICTED",
+                    severity=ViolationSeverity.HIGH,
+                    target_field=f"claims[{idx}].assertions",
+                    description="Deterministic claim verification found a structured assertion contradicted by the cited evidence",
+                    remediation_applied="Grounding set to CONTRADICTED; confidence zeroed",
+                )
+            )
 
         # ── 4. MITRE ATT&CK HYPOTHESES VALIDATION ────────────────────────────
         remediated_hypotheses: list[MitreAttackHypothesis] = []
