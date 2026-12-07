@@ -103,9 +103,11 @@ def parse_time(value: Any) -> tuple[Optional[datetime], TimeStatus]:
                 dt = dt.replace(tzinfo=timezone.utc)
         else:
             return None, TimeStatus.INVALID
+        # Inside the try: a zoned time at the edge of the calendar ('0001-01-01T00:00:00+05:00') cannot be converted to UTC and
+        # raises OverflowError, which must reject this one time, not escape and abort the whole batch.
+        dt = dt.astimezone(timezone.utc)
     except (ValueError, OverflowError, OSError):
         return None, TimeStatus.INVALID
-    dt = dt.astimezone(timezone.utc)
     if not (_EPOCH_MIN <= dt <= _EPOCH_MAX):
         return None, TimeStatus.OUT_OF_RANGE
     return dt, (TimeStatus.NAIVE_ASSUMED_UTC if naive else TimeStatus.VALID)
@@ -277,6 +279,10 @@ class DomainAdapter:
         if not isinstance(src, dict):
             raise EvidenceFormatError("FIELD_MISSING:source")
         system = _s(src.get("system"), "source.system", required=True)
+        # The system name keys source independence: a full-width, look-alike or bidi-control variant of one system ('ｅｎｔｒａ') must
+        # not count as a second source. Rejected, never folded.
+        if system is not None and not (system.isascii() and system.isprintable()):
+            raise EvidenceFormatError("FIELD_INVALID:source.system")
         category = _s(src.get("category"), "source.category") or self.family.value
         method = _s(src.get("collection_method"), "source.collection_method") or "unspecified"
         event_time, time_status = parse_time(envelope.get("event_time"))
@@ -607,14 +613,18 @@ def import_file(path: str | Path, max_records: int = 1000) -> list[dict[str, Any
     p = Path(path)
     if not p.is_file() or p.stat().st_size > 5 * 1024 * 1024:
         raise EvidenceFormatError("FILE_UNREADABLE_OR_TOO_LARGE")
-    text = p.read_text(encoding="utf-8")
+    try:
+        text = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise EvidenceFormatError("FILE_NOT_JSON") from None
+    # ValueError covers JSONDecodeError and an integer over the int-to-str digit limit; RecursionError a too-deep document.
     try:
         doc = json.loads(text)
         items = doc.get("evidence") if isinstance(doc, dict) else doc
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         try:
             items = [json.loads(line) for line in text.splitlines() if line.strip()]
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             raise EvidenceFormatError("FILE_NOT_JSON") from None
     if not isinstance(items, list) or len(items) > max_records:
         raise EvidenceFormatError("FILE_BAD_STRUCTURE_OR_TOO_MANY_RECORDS")

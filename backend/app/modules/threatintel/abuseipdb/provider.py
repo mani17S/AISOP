@@ -29,6 +29,18 @@ from app.modules.threatintel.models import (
 )
 
 _DEFAULT_BASE_URL = "https://api.abuseipdb.com/api/v2"
+MAX_RESPONSE_BYTES = 1_000_000  # a larger body is refused, not parsed (a /check answer is well under 10 KB)
+_MAX_FIELD_CHARS = 120
+_KEPT_FIELDS = ("abuseConfidenceScore", "totalReports", "numDistinctUsers", "lastReportedAt", "countryCode", "isp", "usageType", "isWhitelisted")
+
+
+def _bounded_scalar(value: Any) -> Any:
+    """Provider fields are untrusted: keep None, bool and int as they are, a short printable string; drop anything else."""
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, str) and len(value) <= _MAX_FIELD_CHARS and value.isprintable():
+        return value
+    return None
 
 
 class AbuseIPDBProvider:
@@ -73,6 +85,8 @@ class AbuseIPDBProvider:
         try:
             address = ipaddress.ip_address(request.observable.strip())
         except ValueError:
+            address = None
+        if address is None or getattr(address, "scope_id", None) is not None:  # a zone id ('fe80::1%eth0') is host-local free text
             return self._failure(
                 request, request.observable_type or ObservableType.IPV4, request.observable,
                 ThreatIntelLookupStatus.UNSUPPORTED_OBSERVABLE, "AbuseIPDB supports IP addresses only.",
@@ -101,11 +115,13 @@ class AbuseIPDBProvider:
             return self._failure(request, otype, normalized, ThreatIntelLookupStatus.MISSING_CREDENTIALS, "AbuseIPDB rejected the API key.")
         if response.status_code != 200:
             return self._failure(request, otype, normalized, ThreatIntelLookupStatus.PROVIDER_FAILURE, f"AbuseIPDB returned HTTP {response.status_code}.")
+        if len(response.content) > MAX_RESPONSE_BYTES:
+            return self._failure(request, otype, normalized, ThreatIntelLookupStatus.PROVIDER_FAILURE, "AbuseIPDB response exceeded the size bound.")
 
         try:
             data: dict[str, Any] = response.json()["data"]
             score = int(data["abuseConfidenceScore"])
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):  # OverflowError: int(float('inf')) from hostile JSON
             return self._failure(request, otype, normalized, ThreatIntelLookupStatus.PROVIDER_FAILURE, "AbuseIPDB returned an unreadable response.")
 
         if score >= 75:
@@ -116,7 +132,8 @@ class AbuseIPDBProvider:
             verdict = ThreatVerdict.UNKNOWN
 
         # Keep only a small, fixed set of fields. Free-text report content is never stored.
-        raw = {k: data.get(k) for k in ("abuseConfidenceScore", "totalReports", "numDistinctUsers", "lastReportedAt", "countryCode", "isp", "usageType", "isWhitelisted") if k in data}
+        # Each value is a bounded scalar: a nested object, an over-long or control-character string is dropped (kept as None).
+        raw = {k: _bounded_scalar(data.get(k)) for k in _KEPT_FIELDS if k in data}
         return ThreatIntelResult(
             provider_name="abuseipdb",
             observable_type=otype,

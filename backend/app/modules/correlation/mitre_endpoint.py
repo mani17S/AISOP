@@ -286,6 +286,26 @@ def _cmd_then(first: str, then: str, exes: Optional[frozenset[str]] = None, over
     return match
 
 
+_USER_WORD = re.compile(r"\buser\b", _I)
+_SLASH_ADD = re.compile(r"\s/add\b", _I)
+_SLASH_DOMAIN = re.compile(r"\s/domain\b", _I)
+
+
+def _net_user_domain_without_add(evs: list[CorrelationEvent]) -> list[CorrelationEvent]:
+    """net user ... /domain with no /add after the word user. Linear form of ``\\buser\\b(?!.*\\s/add\\b).*\\s/domain\\b``, which is
+    quadratic on a command line that repeats "user": take the first "user" that ends after the last "/add", then look for "/domain"
+    after it (the same events the expression matches, on one-line command lines)."""
+    out = []
+    for e in evs:
+        if e.process_name not in _NET or not e.command_line:
+            continue
+        last_add = max((m.start() for m in _SLASH_ADD.finditer(e.command_line)), default=-1)
+        user = next((m for m in _USER_WORD.finditer(e.command_line) if m.end() > last_add), None)
+        if user and _SLASH_DOMAIN.search(e.command_line, user.end()):
+            out.append(e)
+    return out
+
+
 def _R(rule_id: str, tid: str, name: str, tactics: tuple[str, ...], limitation: str, match: _Match) -> Rule:
     return Rule(rule_id, tid, name, tactics, limitation, match)
 
@@ -297,7 +317,7 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
        "product also does this; a process hidden behind an allow-listed name from an OS directory is not seen.", _lsass_read),
     _R("EP-T1003.001-DUMP-COMMAND", "T1003.001", "OS Credential Dumping: LSASS Memory", ("credential-access",),
        "A dump tool pointed at lsass (procdump on lsass, comsvcs MiniDump) or the sekurlsa module syntax; shows the command, not that a dump succeeded.",
-       _either(_cmd(frozenset({"procdump.exe", "procdump64.exe"}), r"\blsass(?:\.exe)?\b"), _cmd(frozenset({"rundll32.exe"}), r"comsvcs(?:\.dll)?\W+.*minidump"),
+       _either(_cmd(frozenset({"procdump.exe", "procdump64.exe"}), r"\blsass(?:\.exe)?\b"), _cmd_then(r"comsvcs(?:\.dll)?\W", r"minidump", exes=frozenset({"rundll32.exe"})),
                _any_cmd(r"\bsekurlsa::"))),
     _R("EP-T1003.002-REG-SAVE-HIVE", "T1003.002", "OS Credential Dumping: Security Account Manager", ("credential-access",),
        "reg.exe saved or exported the SAM, SECURITY or SYSTEM hive itself (not a key beneath it); backup tooling can do this, and nothing shows the hive was read afterwards.",
@@ -389,15 +409,15 @@ ENDPOINT_RULES: tuple[Rule, ...] = (
     # ---- discovery
     _R("EP-T1012-REG-QUERY", "T1012", "Query Registry", ("discovery",), "reg.exe query; routine administration does this constantly.", _cmd(_REG, r"\bquery\b")),
     _R("EP-T1518-SOFTWARE-REG-QUERY", "T1518", "Software Discovery", ("discovery",),
-       "reg.exe querying the Internet Explorer key or the Uninstall list; inventory tools do this.", _cmd(_REG, r"\bquery\b.*(?:internet explorer|\\uninstall)")),
+       "reg.exe querying the Internet Explorer key or the Uninstall list; inventory tools do this.", _cmd_then(r"\bquery\b", r"internet explorer|\\uninstall", exes=_REG)),
     _R("EP-T1069.001-LOCAL-GROUPS", "T1069.001", "Permission Groups Discovery: Local Groups", ("discovery",),
        "net localgroup without add or delete; administrators list groups.", _cmd(_NET, r"\blocalgroup\b(?!.*\s/(?:add|delete)\b)")),
     _R("EP-T1069.002-DOMAIN-GROUPS", "T1069.002", "Permission Groups Discovery: Domain Groups", ("discovery",),
-       "net group /domain; administrators list groups.", _cmd(_NET, r"\bgroup\b.*\s/domain\b")),
+       "net group /domain; administrators list groups.", _cmd_then(r"\bgroup\b", r"\s/domain\b", exes=_NET)),
     _R("EP-T1087.002-DOMAIN-ACCOUNTS", "T1087.002", "Account Discovery: Domain Account", ("discovery",),
-       "net user /domain without add; administrators list accounts.", _cmd(_NET, r"\buser\b(?!.*\s/add\b).*\s/domain\b")),
+       "net user /domain without add; administrators list accounts.", _net_user_domain_without_add),
     _R("EP-T1136.001-LOCAL-ACCOUNT-ADDED", "T1136.001", "Create Account: Local Account", ("persistence",),
-       "net user ... /add; legitimate account provisioning looks the same.", _cmd(_NET, r"\buser\b.*\s/add\b")),
+       "net user ... /add; legitimate account provisioning looks the same.", _cmd_then(r"\buser\b", r"\s/add\b", exes=_NET)),
     # ---- command and control
     _R("EP-T1105-CERTUTIL-DOWNLOAD", "T1105", "Ingress Tool Transfer", ("command-and-control",),
        "certutil fetching from a URL; the file's content is not examined.", _cmd(frozenset({"certutil.exe"}), r"[-/]urlcache|[-/]verifyctl")),

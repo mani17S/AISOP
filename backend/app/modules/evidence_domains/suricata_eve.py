@@ -119,15 +119,17 @@ def eve_file_to_envelopes(path: str | Path, *, sensor: str, max_records: int = 1
         raise EvidenceFormatError("FILE_UNREADABLE_OR_TOO_LARGE")
     envelopes: list[dict[str, Any]] = []
     counts = {"read": 0, "converted": 0, "skipped_unsupported": 0, "rejected": 0}
-    for line in p.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
+    # Decoded line by line: one non-UTF-8, too-deep (RecursionError) or over-long-integer (ValueError) line is rejected alone, never
+    # repaired, and does not abort the file.
+    for raw_line in p.read_bytes().splitlines():
+        if not raw_line.strip():
             continue
         counts["read"] += 1
         if counts["read"] > max_records:
             raise EvidenceFormatError("FILE_BAD_STRUCTURE_OR_TOO_MANY_RECORDS")
         try:
-            env = eve_to_envelope(json.loads(line), sensor=sensor)
-        except json.JSONDecodeError:
+            env = eve_to_envelope(json.loads(raw_line.decode("utf-8")), sensor=sensor)
+        except (ValueError, RecursionError):  # includes JSONDecodeError and UnicodeDecodeError
             counts["rejected"] += 1
             continue
         except EvidenceFormatError as exc:

@@ -28,7 +28,12 @@ from app.schemas.entities import HostEntity, NetworkEntity, ProcessEntity, UserE
 
 def _first_ip(message: str) -> str:
     """First valid IP address in an sshd or PAM line: ``from IP``, ``rhost=IP``, ``by IP`` or ``[IP]``. Every candidate is validated, so a word or an
-    address with a trailing colon ("Received disconnect from 1.2.3.4: 11: ...") is never taken as an address."""
+    address with a trailing colon ("Received disconnect from 1.2.3.4: 11: ...") is never taken as an address.
+
+    The user name in an sshd line is chosen by the remote client, so "Invalid user x from 10.0.0.5 port 1 from 203.0.113.9 port 2" carries an
+    injected address before the real one. When the line names more than one distinct address the source is ambiguous and none is returned:
+    a wrong address would create an IP relationship the evidence does not support."""
+    found = ""
     for pattern in (r"\bfrom\s+(\S+)", r"\brhost=(\S+)", r"\bby\s+(\S+)", r"\[(\d{1,3}(?:\.\d{1,3}){3})\]"):
         for match in re.finditer(pattern, message):
             candidate = match.group(1).rstrip(":,;.")
@@ -36,8 +41,10 @@ def _first_ip(message: str) -> str:
                 ipaddress.ip_address(candidate)
             except ValueError:
                 continue
-            return candidate
-    return ""
+            if found and candidate != found:
+                return ""
+            found = candidate
+    return found
 
 
 def _user_from(message: str) -> str:

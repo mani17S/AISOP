@@ -23,6 +23,10 @@ from app.modules.threatintel.models import ObservableType
 
 logger = logging.getLogger(__name__)
 
+#: Largest feed file read from LOCAL_TI_FEED_DIR. The abuse.ch dumps are tens of MB (URLhaus recent ~17 MB); a larger file is
+#: skipped with a warning, never loaded into memory.
+MAX_FEED_FILE_BYTES = 64 * 1024 * 1024
+
 
 class LocalFeedManager:
     """
@@ -232,8 +236,21 @@ class LocalFeedManager:
             logger.error("Failed to list feed directory '%s': %s", path, exc)
             return results
 
+        try:
+            root = path.resolve(strict=True)
+        except OSError as exc:
+            logger.error("Failed to resolve feed directory '%s': %s", path, exc)
+            return results
+
         for file_entry in entries:
-            if not file_entry.is_file():
+            # A link (or anything resolving outside the feed directory) is never followed: the directory is the trust boundary.
+            if file_entry.is_symlink() or not file_entry.is_file():
+                continue
+            try:
+                if file_entry.resolve(strict=True).parent != root:
+                    logger.warning("Skipping feed file '%s': it resolves outside the feed directory.", file_entry.name)
+                    continue
+            except OSError:
                 continue
 
             matched_parser: BaseFeedParser | None = None
@@ -246,7 +263,17 @@ class LocalFeedManager:
                 continue
 
             try:
-                raw_text = file_entry.read_text(encoding="utf-8", errors="replace")
+                # Bounded read: never more than MAX_FEED_FILE_BYTES + 1 bytes in memory, whatever the file's size.
+                with open(file_entry, "rb") as fh:
+                    raw_bytes = fh.read(MAX_FEED_FILE_BYTES + 1)
+                if len(raw_bytes) > MAX_FEED_FILE_BYTES:
+                    logger.warning(
+                        "Skipping feed file '%s': larger than %d bytes; last-known-good data is kept.",
+                        file_entry.name,
+                        MAX_FEED_FILE_BYTES,
+                    )
+                    continue
+                raw_text = raw_bytes.decode("utf-8", errors="replace")
                 mtime = file_entry.stat().st_mtime
                 retrieved_at = datetime.fromtimestamp(mtime, tz=timezone.utc)
                 parse_result = self.update_feed(
