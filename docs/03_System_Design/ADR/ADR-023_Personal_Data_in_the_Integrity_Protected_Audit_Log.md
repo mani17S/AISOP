@@ -1,6 +1,6 @@
 # ADR-023: Personal data in the integrity-protected audit log
 
-**Status:** PROPOSED (owner decision pending). Design only; nothing is implemented. Any schema change, migration or trigger change needs the owner's explicit authorization first.
+**Status:** APPROVED, Option A (owner, 2026-12-07). Recommendations 2 (reduce what the audit table stores) and 3 (Option C, crypto-shredding) are NOT approved: each changes the schema and needs its own owner authorization and ADR. Option D stays rejected.
 **Date:** 2026-12-06 (proposed)
 **Related:** ADR-009 (ledger), ADR-010 (audit-row persistence), ADR-014 (audited linking), ADR-015 (signed approvals), `docs/07_Security/Data_Privacy.md` sections 5 and 8.
 
@@ -134,7 +134,7 @@ Disable the triggers, overwrite personal fields in existing rows, recompute any 
 
 ## 7. Decision
 
-Pending. To be recorded by the Project Owner.
+2026-12-07, Project Owner: approve **Option A** (recommendation 1). The audit log stays unchanged and append-only; the retention statement and the manual procedure for erasure requests are documented in `docs/07_Security/Data_Privacy.md` (section 5) and on the privacy page (`frontend/src/pages/Legal.tsx`), which now state that the audit table holds full investigation results and reports. No code, schema, migration or trigger change. The residual risk in section 8 (first bullet) is accepted, not mitigated. Recommendations 2 and 3 remain open for a later owner decision.
 
 ## 8. Risks
 

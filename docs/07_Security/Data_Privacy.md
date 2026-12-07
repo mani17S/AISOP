@@ -20,7 +20,7 @@ Short version: in the default configuration no evidence, report or prompt leaves
 | Cases and assignments | Case title, status, lead and investigators | Analyst identities |
 | Investigation results and reports | Deterministic results, the multi-source report (Markdown), optional AI narrative, review decisions | Yes, they quote evidence values |
 | Detection rules | Candidate rule text and the lead's approval or rejection (ADR-012) | Rarely; a rule can embed a host or user value |
-| Case audit log | Who did what to which case and when, with counts and hashes | Analyst identities; evidence ids and hashes |
+| Case audit log | Who did what to which case and when, plus the full stored results of investigations and reports (`details` JSON, section 3) | Yes: analyst identities, evidence ids and hashes, and the entity values (user names, hosts, IP addresses, e-mail addresses), timelines, analyst statements and report text inside those results |
 | Security events | Refused requests per minute: source IP, method, path, status, first 160 characters of the user agent | Client IP addresses |
 | API key sightings | Per valid key: account name, 16-character key id, addresses used, first and last seen | Client IP addresses |
 | Credentials | Analyst API keys; operator secrets for optional external services (Cloudflare token, threat-intelligence API keys, webhook secret) | Secrets |
@@ -85,8 +85,13 @@ What exists:
 What does not exist (**GAP**):
 - No retention period and no automatic deletion for raw evidence, normalized events, entities, cases, reports or rules.
 - No API endpoint or script that deletes evidence, a case or a report. A case can only be closed or archived (`POST /api/v1/cases/{case_id}/close`), which keeps all its data.
-- The audit log, which also holds investigation results and reports, is append-only on purpose. Removing a person's data from it is not possible without a database owner disabling the triggers, which would break the integrity guarantee. Privacy and evidence integrity pull in opposite directions here and no decision has been recorded.
+- The audit log, which also holds investigation results and reports, is append-only on purpose. Removing a person's data from it is not possible without a database owner disabling the triggers, which would break the integrity guarantee. Privacy and evidence integrity pull in opposite directions here. Decision (ADR-023, Option A, owner 2026-12-07): the audit log is kept unchanged and append-only; this residual privacy gap is accepted and stated, not hidden. Reducing what the table stores, then per-subject crypto-shredding (ADR-023 recommendations 2 and 3), need their own owner authorization because they change the schema.
 - A request to access, correct or delete personal data is handled manually by the operator (`frontend/src/pages/Legal.tsx`, "Retention and deletion"). There is no tooling for it.
+
+Retention statement (ADR-023 Option A, 2026-12-07):
+- Raw evidence, normalized events, entities, cases, reports, rules and the case audit log are kept until the operator deletes the deployment's database; AISOP deletes none of them automatically.
+- The case audit log holds full investigation results and reports, not only actor ids and counts, and cannot be edited or erased through AISOP.
+- Manual procedure for a deletion request: the operator (1) identifies the cases and evidence that hold the person's data; (2) closes or archives those cases; (3) tells the requester which data cannot be erased because it sits in the append-only audit log, and why; (4) records the request and the answer outside AISOP. Erasing audit rows needs a database owner to disable the triggers, which breaks the integrity guarantee; AISOP does not provide or recommend this (ADR-023 Option D, rejected).
 
 ## 6. Privacy-safe export (pseudonymisation)
 

@@ -57,7 +57,7 @@ export const PrivacyPolicy: React.FC = () => (
       <li>raw alert and event payloads, with their SHA-256 hashes</li>
       <li>normalized events and the entities extracted from them (IP addresses, hostnames, usernames, file hashes)</li>
       <li>cases, analyst accounts and roles</li>
-      <li>an audit trail of investigation actions</li>
+      <li>an audit trail of investigation actions, which also stores the full results of each investigation and each report</li>
       <li>
         a security log of requests the server refused (a rejected API key, a lockout, a request for a path that does not
         exist, an oversized or malformed request). It keeps counts per minute with the source IP address, the request
@@ -95,8 +95,11 @@ export const PrivacyPolicy: React.FC = () => (
 
     <h2>Retention and deletion</h2>
     <p>
-      The operator decides how long data is kept. To ask for access to, correction of, or deletion of personal data
-      held in this deployment, contact the operator at the address above.
+      AISOP deletes none of this automatically: it is kept until the operator deletes the deployment's data. The audit
+      trail, including the investigation results and reports stored in it, is append-only to protect its integrity and
+      cannot be edited or erased through AISOP. To ask for access to, correction of, or deletion of personal data held
+      in this deployment, contact the operator at the address above; the operator will tell you which data can be
+      removed and which stays in the audit trail, and why.
     </p>
 
     <h2>Changes</h2>
