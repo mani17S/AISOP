@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-027 |
-| **Status** | **PROPOSED** (design only; nothing implemented; owner decision pending). Amends, does not replace, ADR-014. |
+| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress). Amends, does not replace, ADR-014. |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07: AS-06 (source findings A-01, B-02); audit correction 2 |
 | **Relates to** | ADR-014 (APPROVED, Option A: single-tenant global pool), ADR-010, ADR-011 (domain evidence import), ADR-023 (personal data) |
@@ -56,4 +56,4 @@ Linking rule variants (for A or B): (i) caller holds any role on any case alread
 - Option A depends on the `source_type` convention; the guard test is the control.
 
 ## Decision
-**Pending** (Project Owner). ADR-014 remains APPROVED and unchanged until the owner decides.
+**Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR. ADR-014 remains APPROVED and unchanged until the owner decides.

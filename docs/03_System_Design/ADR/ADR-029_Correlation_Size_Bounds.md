@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-029 |
-| **Status** | **PROPOSED** (design only; nothing implemented; owner decision pending) |
+| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress) |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07: AS-20 (ingest review P1, `D:\AISOP-Backups\AISOP_Dev_Logs\security_review_20261207_ingest_ti.md`) |
 | **Relates to** | ADR-008 / ADR-013 (single sufficiency gate), ADR-009 (correlation), ADR-010 (case runs), ADR-018 (analysis worker, responsiveness issue open) |
@@ -51,4 +51,4 @@ None for any option (no schema change). Option 3 changes stored-result format an
 - Option 3's new weak-attachment measure is a design change that must be explained, not presented as a pure speed-up.
 
 ## Decision
-**Pending** (Project Owner).
+**Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR.

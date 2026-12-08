@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-026 |
-| **Status** | **PROPOSED** (design only; nothing implemented; owner decision pending) |
+| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress) |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07: AS-03 (source findings B-01, E-17) |
 | **Relates to** | ADR-010 (audit-row persistence), ADR-012 (detection rule review, DE-5), ADR-015 (step-up MFA and signed approvals, PROPOSED), the case lead role in `backend/app/core/rbac.py` |
@@ -63,4 +63,4 @@ None. Runner and contributors are read from existing `case_audit_events` and `ca
 - Tests and demo scripts that assume self-approval break until updated.
 
 ## Decision
-**Pending** (Project Owner).
+**Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR.

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-025 |
-| **Status** | **PROPOSED** (design only; nothing implemented; owner decision pending) |
+| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress) |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07 (`D:\AISOP-Backups\AISOP_Dev_Logs\security_audit_20261207\`): AS-01, AS-02 (source findings C-01, C-07, B-06, A-16, E-14) |
 | **Relates to** | ADR-010 (audit-row persistence), ADR-023 (personal data in the audit log, Option A approved; its recommendation 5 says the privacy decision comes before any chain), ADR-015 (signed approvals, PROPOSED) |
@@ -67,4 +67,4 @@ Do not claim "tamper-proof" or "blockchain"; claim "append-only for the runtime 
 - The host attacker remains undetected after the last anchor; this must be stated in the security documentation.
 
 ## Decision
-**Pending** (Project Owner).
+**Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR. Migration explicitly authorised by the owner on 2026-12-08 (local PostgreSQL, backup first).

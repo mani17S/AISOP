@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-028 |
-| **Status** | **PROPOSED** (design only; nothing implemented; owner decision pending) |
+| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress) |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07: AS-07, AS-09 (source findings A-02, A-04; ingest review P2) |
 | **Relates to** | ADR-007 (alert ingestion), ADR-011 (evidence domains), ADR-013 (contradiction-aware sufficiency), ADR-017 (vantage-level independence), ADR-015 (HMAC-signed ingestion, PROPOSED), ADR-023 (personal data) |
@@ -58,4 +58,4 @@ The key id and label identify an analyst or a sensor. Storing the UUID and label
 - Option 3's allow-list becomes stale if not maintained.
 
 ## Decision
-**Pending** (Project Owner).
+**Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR. Migration explicitly authorised by the owner on 2026-12-08 (local PostgreSQL, backup first).
