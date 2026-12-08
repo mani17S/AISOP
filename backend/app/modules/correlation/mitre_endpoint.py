@@ -1,5 +1,5 @@
 r"""
-Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v4``), same contract as ``mitre`` (attack-map-v1, ADR-009).
+Deterministic ATT&CK rules for endpoint telemetry (table ``endpoint-attack-v4``), same contract as ``mitre`` (attack-map-v2, ADR-009).
 
 Why a third table: the original six rules recovered 0 of 50 techniques documented by the authors of public attack captures (OTRF Security-Datasets,
 2026-11-24 baseline, docs/10_Research/Detection_Engineering_Evaluation.md). This table is written from the public definitions of each technique (what the

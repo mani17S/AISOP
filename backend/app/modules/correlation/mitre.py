@@ -7,7 +7,10 @@ Techniques that a source merely asserted (``vendor_techniques``) are reported se
 asserted-only unless a rule also derives them.
 
 Each rule inspects de-duplicated evidence (one representative per raw record) so duplicates cannot
-inflate counts. Rules are small pure predicates; adding a rule means adding one entry to ``RULES``
+inflate counts. Count-based rules (``count_based=True``, for example the failed-logon threshold) go further: they see one
+representative per evidence cluster (``correlator.build_clusters``, the same duplicate / same-record / near-duplicate notion the
+correlator and the sufficiency gate use), so one record forwarded several times counts once (``attack-map-v2``, audit C-03).
+``independent_evidence_count`` is the number of distinct evidence clusters among the matched records. Rules are small pure predicates; adding a rule means adding one entry to ``RULES``
 and a test.
 
 AiSOC concept adapted: Sigma/detection content carrying ATT&CK tags, evaluated by a deterministic
@@ -28,9 +31,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Callable, Optional
 
+from app.modules.correlation.correlator import build_clusters
 from app.modules.correlation.models import CorrelationEvent, MitreMapping
 
-MAPPING_VERSION = "attack-map-v1"
+MAPPING_VERSION = "attack-map-v2"  # v2 (2026-12-08, audit C-03): count-based rules count evidence clusters, not raw records
 
 _TECHNIQUE_ID = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 _ENCODED = re.compile(r"(?i)(?:^|\s)-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)\s+[A-Za-z0-9+/=]{8,}")
@@ -48,6 +52,7 @@ class Rule:
     tactics: tuple[str, ...]
     limitation: str
     match: Callable[[list[CorrelationEvent]], list[CorrelationEvent]]
+    count_based: bool = False  # True: the rule counts observations, so it sees one representative per evidence cluster
 
 
 def _is_public(ip: Optional[str]) -> bool:
@@ -111,12 +116,12 @@ def _script_host_outbound(evs: list[CorrelationEvent]) -> list[CorrelationEvent]
 
 RULES: tuple[Rule, ...] = (
     Rule("MAP-T1110-REPEATED-FAILED-LOGON", "T1110", "Brute Force", ("credential-access",),
-         f"At least {FAILED_LOGON_THRESHOLD} failed Windows logons (distinct records) from one origin within 10 minutes; "
-         "cannot distinguish brute force from a misconfigured service.", _failed_logon_burst),
+         f"At least {FAILED_LOGON_THRESHOLD} failed Windows logons (distinct observations: duplicates and near-duplicates count once) from one origin within 10 minutes; "
+         "cannot distinguish brute force from a misconfigured service.", _failed_logon_burst, count_based=True),
     Rule("MAP-T1078-SUCCESS-AFTER-FAILURES", "T1078", "Valid Accounts",
          ("initial-access", "persistence", "privilege-escalation", "defense-evasion"),
          "A successful logon from the same origin within 10 minutes after a failed-logon burst; does not prove the "
-         "credentials were stolen.", _success_after_failures),
+         "credentials were stolen.", _success_after_failures, count_based=True),
     Rule("MAP-T1059.001-POWERSHELL-ENCODED", "T1059.001", "Command and Scripting Interpreter: PowerShell", ("execution",),
          "PowerShell started with an encoded-command argument; legitimate management tools also do this.",
          _powershell_encoded),
@@ -137,7 +142,7 @@ def _parent(technique_id: str) -> str:
 
 
 def map_techniques(events: list[CorrelationEvent], rules: Optional[tuple[Rule, ...]] = None) -> list[MitreMapping]:
-    """Apply every rule to the de-duplicated evidence; returns mappings in rule order. ``rules`` defaults to the ``attack-map-v1`` table; the endpoint table
+    """Apply every rule to the de-duplicated evidence; returns mappings in rule order. ``rules`` defaults to the ``attack-map-v2`` table; the endpoint table
     (``mitre_endpoint``) runs through the same machinery so de-duplication, the vendor-asserted flag and the evidence counts behave identically."""
     seen: set[str] = set()
     unique: list[CorrelationEvent] = []
@@ -146,13 +151,22 @@ def map_techniques(events: list[CorrelationEvent], rules: Optional[tuple[Rule, .
             continue
         seen.add(e.raw_sha256)
         unique.append(e)
+    # Audit C-03: one observation forwarded or mirrored several times (distinct raw digests) is one evidence cluster. Count-based rules
+    # see one representative per cluster; presence rules keep every raw record so a near-duplicate never hides a matching field.
+    _, cluster_of = build_clusters(unique)
+    seen_clusters: set[int] = set()
+    representatives: list[CorrelationEvent] = []
+    for e in unique:
+        if cluster_of[e.event_key] not in seen_clusters:
+            seen_clusters.add(cluster_of[e.event_key])
+            representatives.append(e)
     vendor = {t for e in unique for t in e.vendor_techniques}
     vendor_parents = {_parent(t) for t in vendor}
     out: list[MitreMapping] = []
     for rule in (RULES if rules is None else rules):
         if not _TECHNIQUE_ID.match(rule.technique_id):  # pragma: no cover - table integrity guard
             raise ValueError(f"invalid technique id in rule {rule.rule_id}")
-        matched = rule.match(unique)
+        matched = rule.match(representatives if rule.count_based else unique)
         if not matched:
             continue
         keys: tuple[uuid.UUID, ...] = tuple(e.event_key for e in matched)
@@ -163,7 +177,7 @@ def map_techniques(events: list[CorrelationEvent], rules: Optional[tuple[Rule, .
                 tactics=rule.tactics,
                 rule_id=rule.rule_id,
                 evidence_keys=keys,
-                independent_evidence_count=len({e.raw_sha256 for e in matched}),
+                independent_evidence_count=len({cluster_of[e.event_key] for e in matched}),
                 vendor_asserted=rule.technique_id in vendor or _parent(rule.technique_id) in vendor_parents,
                 limitation=rule.limitation,
             )

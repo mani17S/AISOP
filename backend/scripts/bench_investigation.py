@@ -127,7 +127,7 @@ class PgSampler:
     def _run(self) -> None:
         try:
             import psycopg
-            pw = os.environ.get("POSTGRES_PASSWORD", "aisop")
+            pw = os.environ["POSTGRES_PASSWORD"]  # checked in main(); no default
             with psycopg.connect(f"postgresql://aisop:{pw}@127.0.0.1:5433/postgres", autocommit=True, connect_timeout=5) as c:
                 while not self._stop.is_set():
                     cur = c.execute(
@@ -208,6 +208,8 @@ def main() -> int:
         print("Refusing: database name must start with aisop_load and not be protected.", file=sys.stderr); return 2
     if not a.out.upper().startswith("D:"):
         print("--out must be on drive D:", file=sys.stderr); return 2
+    if not os.environ.get("POSTGRES_PASSWORD"):  # AS-18: no weak built-in default password
+        print("POSTGRES_PASSWORD is not set: export the PostgreSQL superuser password for the scratch database (no default is used).", file=sys.stderr); return 2
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     tokens = dict(l.split("=", 1) for l in Path(a.tokens).read_text(encoding="utf-8").splitlines() if "=" in l)
     dbpw = Path(a.dbpw).read_text(encoding="utf-8").strip()

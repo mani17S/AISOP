@@ -33,7 +33,7 @@ flowchart LR
   N -->|rejected: fixed reason codes| X[(rejected list)]
   N --> C[correlate\nclusters, typed links, incidents]
   C --> T[build_timeline]
-  C --> M[map_techniques\nattack-map-v1]
+  C --> M[map_techniques\nattack-map-v2]
   C --> K[build_incident_context\nInvestigationContext + SHA-256]
   K --> G{evaluate_sufficiency\nsuff-v2, fail closed}
   G -- INSUFFICIENT --> A[abstention report, no model]

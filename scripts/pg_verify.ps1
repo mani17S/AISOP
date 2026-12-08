@@ -24,6 +24,8 @@ $ErrorActionPreference = "Stop"
 $Container = "aisop-postgres"; $Image = "pgvector/pgvector:pg17"; $Volume = "aisop_postgres_data"
 $Db = "aisop_stage7b_verify_disposable"; $Marker_ = "aisop-disposable-test-target:$Db"
 if (-not $LogDir.StartsWith("D:\")) { throw "LogDir must be on D:" }
+# AS-18: no weak built-in default password; fail before touching Docker or any database.
+if (-not $env:POSTGRES_PASSWORD) { throw "POSTGRES_PASSWORD is not set: set it to the aisop-postgres superuser password (no default is used)." }
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 # 1. identity
@@ -38,7 +40,7 @@ if (-not $exists) { docker exec $Container psql -U aisop -d postgres -c "CREATE 
 docker exec $Container psql -U aisop -d postgres -c "COMMENT ON DATABASE $Db IS '$Marker_'" | Out-Null
 
 # 3. migrate that DB only
-$pw = if ($env:POSTGRES_PASSWORD) { $env:POSTGRES_PASSWORD } else { "aisop" }
+$pw = $env:POSTGRES_PASSWORD
 $url = "postgresql+psycopg://aisop:$pw@127.0.0.1:5433/$Db"
 $env:DATABASE_URL = $url
 & "D:\AISOP\.venv\Scripts\python.exe" -m alembic -c "D:\AISOP\backend\alembic.ini" upgrade head 2>&1 | Tee-Object -FilePath "$LogDir\pg_alembic.log"

@@ -44,7 +44,7 @@ async def main_async(a) -> dict:
     from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
     pw_app = Path(a.dbpw).read_text(encoding="utf-8").strip()
-    su = os.environ.get("POSTGRES_PASSWORD", "aisop")
+    su = os.environ["POSTGRES_PASSWORD"]  # checked in main(); no default
     res: dict = {"db": a.db, "page_cases": a.pages, "repeats": a.repeats, "rows_selected": "only rows with verdict_summary (new code)" if a.require_summary else "largest latest rows of any age"}
     with psycopg.connect(f"postgresql://aisop:{su}@127.0.0.1:5433/{a.db}", autocommit=True) as c:
         # the latest investigation row per case, biggest first: the worst page the list endpoint could build
@@ -136,6 +136,8 @@ def main() -> int:
         print("Refusing: database name must start with aisop_load and not be protected.", file=sys.stderr); return 2
     if not a.out.upper().startswith("D:"):
         print("--out must be on drive D:", file=sys.stderr); return 2
+    if not os.environ.get("POSTGRES_PASSWORD"):  # AS-18: no weak built-in default password
+        print("POSTGRES_PASSWORD is not set: export the PostgreSQL superuser password for the scratch database (no default is used).", file=sys.stderr); return 2
     res = asyncio.run(main_async(a))
     Path(a.out).write_text(json.dumps(res, indent=2), encoding="utf-8")
     print(json.dumps(res, indent=2))

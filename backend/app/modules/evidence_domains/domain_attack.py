@@ -7,7 +7,11 @@ There is NO keyword matching: each rule checks typed fields (an action name from
 structure, a hash shared by two independent records, a count within a window). Analyst statements and threat
 intelligence never satisfy a rule.
 
-Rules (table ``domain-attack-v1``):
+Count-based rules (``count_based=True``: MFA push burst) see one representative per evidence cluster: the observations are projected
+with ``bridge.observation_to_event`` and clustered by ``correlator.build_clusters``, the same duplicate / near-duplicate notion the
+correlator and the sufficiency gate use, so one record forwarded several times counts once (``domain-attack-v2``, audit C-03).
+
+Rules (table ``domain-attack-v2``):
 * MAP-T1098.003-CLOUD-ROLE-ASSIGNED   successful cloud role/policy assignment call that names a role or target.
 * MAP-T1136.003-CLOUD-ACCOUNT-CREATED successful cloud user-creation call.
 * MAP-T1621-MFA-PUSH-BURST            >= 5 denied/unanswered MFA challenges for one user within 10 minutes.
@@ -24,11 +28,13 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from app.modules.correlation.correlator import build_clusters
 from app.modules.correlation.models import MitreMapping
+from app.modules.evidence_domains.bridge import is_projectable, observation_to_event
 from app.modules.evidence_domains.contradictions import attachment_precedes_delivery
 from app.modules.evidence_domains.model import Observation, TrustClass
 
-DOMAIN_MAPPING_VERSION = "domain-attack-v1"
+DOMAIN_MAPPING_VERSION = "domain-attack-v2"  # v2 (2026-12-08, audit C-03): count-based rules count evidence clusters, not raw records
 _ROLE_ACTIONS = frozenset({"attachuserpolicy", "attachrolepolicy", "putuserpolicy", "addroleassignment", "createroleassignment",
                            "add member to role", "add role assignment", "setiampolicy", "createaccesskey"})
 _CREATE_USER = frozenset({"createuser", "add user", "create user", "adduser"})
@@ -110,9 +116,9 @@ def _injection(obs: list[Observation]) -> list[Observation]:
 
 class _Rule:
     def __init__(self, rule_id: str, tid: str, name: str, tactics: tuple[str, ...], limitation: str,
-                 match: Callable[[list[Observation]], list[Observation]], tool_asserted: bool = False) -> None:
+                 match: Callable[[list[Observation]], list[Observation]], tool_asserted: bool = False, count_based: bool = False) -> None:
         self.rule_id, self.tid, self.name, self.tactics = rule_id, tid, name, tactics
-        self.limitation, self.match, self.tool_asserted = limitation, match, tool_asserted
+        self.limitation, self.match, self.tool_asserted, self.count_based = limitation, match, tool_asserted, count_based
 
 
 RULES: tuple[_Rule, ...] = (
@@ -121,7 +127,8 @@ RULES: tuple[_Rule, ...] = (
     _Rule("MAP-T1136.003-CLOUD-ACCOUNT-CREATED", "T1136.003", "Create Account: Cloud Account", ("persistence",),
           "A successful cloud user-creation call; it may be an authorised onboarding action.", _cloud_user),
     _Rule("MAP-T1621-MFA-PUSH-BURST", "T1621", "Multi-Factor Authentication Request Generation", ("credential-access",),
-          f"At least {MFA_BURST} denied or unanswered MFA challenges for one user within 10 minutes (distinct records); may be a faulty device.", _mfa_burst),
+          f"At least {MFA_BURST} denied or unanswered MFA challenges for one user within 10 minutes (distinct observations: duplicates and near-duplicates count once); may be a faulty device.", _mfa_burst,
+          count_based=True),
     _Rule("MAP-T1566.002-LINK-THEN-DNS", "T1566.002", "Phishing: Spearphishing Link", ("initial-access",),
           "An e-mail URL's domain was queried after delivery; shows a lookup, not that a user clicked or what was loaded.", _link_then_dns),
     _Rule("MAP-T1566.001-ATTACHMENT-ON-HOST", "T1566.001", "Phishing: Spearphishing Attachment", ("initial-access",),
@@ -144,14 +151,24 @@ def map_domain_techniques(observations: list[Observation]) -> list[MitreMapping]
             continue
         seen.add(o.raw_sha256)
         unique.append(o)
+    # Audit C-03: evidence clusters (same notion as the correlator and gate); an observation that cannot be projected is its own cluster.
+    projected = [observation_to_event(o) for o in unique if is_projectable(o)]
+    _, cid_of = build_clusters(projected)
+    cluster_of = {o.key: ("c", cid_of[o.key]) if o.key in cid_of else ("o", o.key) for o in unique}
+    seen_clusters: set = set()
+    representatives: list[Observation] = []
+    for o in unique:
+        if cluster_of[o.key] not in seen_clusters:
+            seen_clusters.add(cluster_of[o.key])
+            representatives.append(o)
     out: list[MitreMapping] = []
     for r in RULES:
-        matched = r.match(unique)
+        matched = r.match(representatives if r.count_based else unique)
         if not matched:
             continue
         out.append(MitreMapping(
             technique_id=r.tid, technique_name=r.name, tactics=r.tactics, rule_id=r.rule_id,
-            evidence_keys=tuple(o.key for o in matched), independent_evidence_count=len({o.raw_sha256 for o in matched}),
+            evidence_keys=tuple(o.key for o in matched), independent_evidence_count=len({cluster_of[o.key] for o in matched}),
             vendor_asserted=r.tool_asserted, limitation=r.limitation,
         ))
     return out
