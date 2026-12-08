@@ -195,8 +195,9 @@ class ContextTIFindingItem(BaseModel):
     source_feeds: list[str] = Field(
         default_factory=list, description="Names of feeds reporting this indicator"
     )
-    confidence: float = Field(
-        ge=0.0, le=1.0, default=0.5, description="Attributed confidence score (0.0 to 1.0)"
+    confidence: float | None = Field(
+        ge=0.0, le=1.0, default=None,
+        description="Source-reported confidence (0.0 to 1.0), or None when no feed or provider stated one (never invented)",
     )
 
     @model_validator(mode="after")

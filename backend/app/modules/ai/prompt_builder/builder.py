@@ -346,7 +346,7 @@ class InvestigationPromptBuilder:
                 f'    <finding observable="{escape_xml_attr(ti.observable)}" type="{escape_xml_attr(ti.observable_type)}" '
                 f'verdict="{escape_xml_attr(ti.verdict)}" state="{escape_xml_attr(ti.threat_state)}" '
                 f'is_stale="{str(ti.is_stale).lower()}" is_shielded="{str(ti.is_shielded).lower()}" '
-                f'confidence="{ti.confidence}">'
+                f'confidence="{"not provided" if ti.confidence is None else ti.confidence}">'
             )
             if ti.tags:
                 tags_str = ", ".join(sorted(ti.tags))

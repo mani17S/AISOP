@@ -7,7 +7,8 @@
   2. migrates it to Alembic head, 3. provisions the synthetic demo identities (tokens written to a file on D:, not printed),
   4. ingests knowledge_base/ into pgvector (needs Ollama + nomic-embed-text), 5. (re)starts the backend on -Port.
   Frontend (separate terminal):  cd frontend; $env:AISOP_API_PROXY='http://127.0.0.1:<Port>'; npm run dev -- --port 3010
-  Passwords: POSTGRES_PASSWORD env var if set, else the documented local-dev default from docker-compose.yml.
+  Passwords: POSTGRES_PASSWORD env var if set; otherwise a random superuser password is generated once, kept in a file in
+  -OutDir (never printed, never in the repository) and applied to the container role (security audit 2026-12-07, AS-18).
 #>
 param(
   [switch]$Reset,
@@ -22,7 +23,16 @@ if ($Db -in @("aisop_dev","aisop","aisop_test","postgres")) { throw "Refusing to
 if (-not $OutDir.StartsWith("D:\")) { throw "OutDir must be on D:" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $root = "D:\AISOP"; $py = "$root\.venv\Scripts\python.exe"; $C = "aisop-postgres"
-$pw = if ($env:POSTGRES_PASSWORD) { $env:POSTGRES_PASSWORD } else { "aisop" }
+# No weak default: without POSTGRES_PASSWORD, a random superuser password is generated once (CSPRNG), stored in a file on D: and
+# applied to the role over the container's local socket. It is never printed.
+$suPwFile = "$OutDir\aisop_superuser_db_password_DO_NOT_COMMIT.txt"
+if ($env:POSTGRES_PASSWORD) {
+  $pw = $env:POSTGRES_PASSWORD
+} else {
+  $pw = if (Test-Path $suPwFile) { (Get-Content $suPwFile -Raw).Trim() } else { [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLower() }
+  Set-Content -Path $suPwFile -Value $pw
+  docker exec $C psql -U aisop -d postgres -c "ALTER ROLE aisop WITH PASSWORD '$pw'" | Out-Null
+}
 $url = "postgresql+psycopg://aisop:$pw@127.0.0.1:5433/$Db"
 
 # stop a previous backend on this port

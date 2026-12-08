@@ -605,7 +605,7 @@ class DeterministicReportSynthesizer:
                     "verdict": ti.verdict.value if hasattr(ti.verdict, "value") else str(ti.verdict),
                     "threat_state": ti.threat_state.value if hasattr(ti.threat_state, "value") else str(ti.threat_state),
                     "is_shielded": ti.is_shielded,
-                    "confidence": round(ti.confidence, 4),
+                    "confidence": None if ti.confidence is None else round(ti.confidence, 4),
                     "source_feeds": sorted(ti.source_feeds),
                 })
             ti_context_summary = f"{len(ti_enrichments)} observable(s) enriched against local threat intelligence feeds."

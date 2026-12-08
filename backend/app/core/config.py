@@ -478,11 +478,13 @@ _WEAK_DB_PASSWORDS = frozenset({"", "aisop", "password", "postgres", "changeme",
 
 def validate_production_settings(settings: Settings) -> None:
     """
-    Start-up gate for ENVIRONMENT=production (OWASP API8:2023). Raises ProductionConfigError when the database uses the
-    shipped demo credentials or another trivially weak password, or CORS_ORIGINS contains a wildcard (also rejected earlier by
-    the Settings validator). Does nothing outside production. The error names the problem only, never the credential.
+    Start-up gate (OWASP API8:2023). Outside development (staging and production) it raises ProductionConfigError when the
+    database URL carries no explicit password, the shipped demo password or another trivially weak one, so the weak default
+    DATABASE_URL can only ever run in development (security audit 2026-12-07, AS-18); a file-based SQLite URL has no password
+    and is not checked. In production it also refuses a wildcard in CORS_ORIGINS (also rejected earlier by the Settings
+    validator). Does nothing in development. The error names the problem only, never the credential.
     """
-    if settings.ENVIRONMENT != "production":
+    if settings.ENVIRONMENT == "development":
         return
     from sqlalchemy.engine import make_url
 
@@ -490,11 +492,11 @@ def validate_production_settings(settings: Settings) -> None:
     try:
         url = make_url(settings.DATABASE_URL)
         password = url.password or ""
-        if password.lower() in _WEAK_DB_PASSWORDS or password == url.username:
-            problems.append("DATABASE_URL uses a default or weak database password")
+        if not url.drivername.startswith("sqlite") and (password.lower() in _WEAK_DB_PASSWORDS or password == url.username):
+            problems.append("DATABASE_URL uses a missing, default or weak database password")
     except Exception:
         problems.append("DATABASE_URL could not be parsed")
-    if any(o.strip() == "*" for o in settings.CORS_ORIGINS):
+    if settings.ENVIRONMENT == "production" and any(o.strip() == "*" for o in settings.CORS_ORIGINS):
         problems.append("CORS_ORIGINS contains a wildcard")
     if problems:
-        raise ProductionConfigError("Refusing to start in production: " + "; ".join(problems) + ".")
+        raise ProductionConfigError(f"Refusing to start in {settings.ENVIRONMENT}: " + "; ".join(problems) + ".")

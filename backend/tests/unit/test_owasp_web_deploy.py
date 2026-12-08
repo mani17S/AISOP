@@ -188,8 +188,8 @@ def test_compose_database_is_loopback_only_and_healthcheck_follows_overrides():
     for port in pg["ports"]:
         assert str(port).startswith("127.0.0.1:"), f"database port {port} must be bound to loopback"
     env = pg["environment"]
-    # Local default is allowed only because the port is loopback; it must be overridable, and the healthcheck must follow the override.
-    assert "${POSTGRES_PASSWORD:-" in env["POSTGRES_PASSWORD"]
+    # AS-18 (security audit 2026-12-07): no default password; compose refuses to start unless POSTGRES_PASSWORD is set.
+    assert env["POSTGRES_PASSWORD"].startswith("${POSTGRES_PASSWORD:?") and ":-" not in env["POSTGRES_PASSWORD"]
     test = " ".join(pg["healthcheck"]["test"])
     assert "-U aisop" not in test and "-d aisop_dev" not in test, "healthcheck hardcodes the default user/db and breaks when they are overridden"
     assert "POSTGRES_USER" in test and "POSTGRES_DB" in test

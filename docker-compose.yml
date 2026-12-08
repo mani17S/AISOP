@@ -14,7 +14,8 @@ services:
       - "127.0.0.1:5433:5432"  # loopback only: the database must not be reachable from the network
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-aisop}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aisop}
+      # Required, no default (security audit 2026-12-07, AS-18): compose refuses to start without it. Keep it outside the repository.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-aisop_dev}
     volumes:
       - aisop_postgres_data:/var/lib/postgresql/data

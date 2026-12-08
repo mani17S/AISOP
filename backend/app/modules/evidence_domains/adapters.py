@@ -581,6 +581,19 @@ def is_domain_record(record: Any) -> bool:
     return isinstance(record, dict) and record.get("schema") == ENVELOPE_SCHEMA
 
 
+# AS-08: fixed per-record reason code used by the sensor/alert ingest routes.
+DOMAIN_ENVELOPE_REJECTED = "DOMAIN_ENVELOPE_NOT_ACCEPTED_ON_THIS_ROUTE"
+
+
+def declares_domain_schema(record: Any) -> bool:
+    """True when a record declares any ``aisop.evidence/`` schema (the analysis-time parser would read it as an envelope).
+
+    Such records are accepted only through the case domain-evidence import; a sensor or alert ingest route must reject
+    them so that a submitted alert can never later be re-read as an envelope with a self-declared source and trust class.
+    """
+    return isinstance(record, dict) and isinstance(record.get("schema"), str) and record["schema"].startswith("aisop.evidence/")
+
+
 def parse_record(
     record: Any, *, key: uuid.UUID, record_index: int, raw_sha256: str, integrity: str = "digest_computed"
 ) -> Observation:

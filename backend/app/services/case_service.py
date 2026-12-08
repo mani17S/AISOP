@@ -100,6 +100,7 @@ from app.modules.ai.guardrails import (
 )
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.ai.llm.exceptions import (
+    RESPONSE_PARSING_FAILED_REASON,
     safe_fallback_reason,
     LLMConnectionError,
     LLMError,
@@ -1742,12 +1743,12 @@ class CaseService:
                     if attempt == 0 and is_truncated_parse:
                         svc_logger.warning(
                             "Case synthesis output was truncated, triggering bounded retry",
-                            error=str(exc),
+                            error_type=type(exc).__name__,
                             attempt=attempt,
                         )
                         continue
-                    svc_logger.warning("Case synthesis parsing failed", error=str(exc))
-                    fallback_reason = f"Response parsing failure: {exc}"
+                    svc_logger.warning("Case synthesis parsing failed", error_type=type(exc).__name__)
+                    fallback_reason = RESPONSE_PARSING_FAILED_REASON
                     validation_result = _build_fallback_result(fallback_reason)
                     break
 

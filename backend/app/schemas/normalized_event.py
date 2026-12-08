@@ -35,9 +35,13 @@ class CanonicalEvent(BaseModel):
     event_type: str = Field(
         description="Standardized event category: process_creation, network_connection, image_load, file_create, registry_event, dns_query, authentication"
     )
-    timestamp: datetime = Field(
+    timestamp: datetime | None = Field(
         default_factory=lambda: datetime.now(timezone.utc),
-        description="Event observation time (UTC)",
+        description="Event observation time (UTC); None when the source record carries no usable time (see time_status)",
+    )
+    time_status: str | None = Field(
+        default=None,
+        description="evidence_domains.TimeStatus value set by the parser (valid, naive_assumed_utc, missing, invalid); None = legacy/unset",
     )
     provider: str = Field(
         default="unknown",

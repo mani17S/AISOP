@@ -229,7 +229,7 @@ def _normalize_ti_item(ti: ContextTIFindingItem | ThreatIntelFindingItem | dict)
             is_stale=is_stale_flag,
             tags=list(ti.tags or []),
             source_feeds=source_feeds,
-            confidence=0.5,
+            confidence=None,  # AS-46: no source-reported confidence is available here; never invent one
         )
 
     if isinstance(ti, dict):
@@ -538,11 +538,10 @@ def prune_to_evidence_budget(
     # 5. Prune Tier 4 (Threat Intelligence Findings) Last
     # Removal order:
     # 1. Verdict severity ascending (unknown -> benign -> suspicious -> malicious)
-    # 2. Confidence ascending
-    # 3. Observable string ascending
+    # 2. Observable string ascending (AS-46: confidence is not ordered on; feeds rarely state one)
     prunable_ti = sorted(
         current_ti,
-        key=lambda ti: (_verdict_score(ti.verdict), ti.confidence, ti.observable),
+        key=lambda ti: (_verdict_score(ti.verdict), ti.observable),
     )
 
     while prunable_ti and current_chars > max_chars:
@@ -782,7 +781,7 @@ class InvestigationContextBuilder:
         ti_omitted_count = max(0, len(normalized_ti) - MAX_CONTEXT_TI_FINDINGS)
         if ti_omitted_count:
             normalized_ti = sorted(
-                normalized_ti, key=lambda ti: (-_verdict_score(ti.verdict), -ti.confidence, ti.observable)
+                normalized_ti, key=lambda ti: (-_verdict_score(ti.verdict), ti.observable)
             )[:MAX_CONTEXT_TI_FINDINGS]
         raw_kc = knowledge_chunks or []
         normalized_kc: list[ContextKnowledgeChunkItem] = list(raw_kc)

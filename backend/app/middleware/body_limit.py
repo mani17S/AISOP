@@ -4,7 +4,8 @@ AISOP request-body size limit (Stage 6 closure, ADR-011).
 Pure ASGI middleware: rejects a request to a size-limited path with 413 BEFORE the application parses the body, using
 the declared Content-Length and, for chunked or lying clients, a running byte count. It exists because the
 source-agnostic import accepts up to 500 records of up to 1 MiB each; without a request-level cap one request could ask
-the application to parse about 500 MiB. Only the paths listed in ``LIMITS`` are affected; everything else is untouched.
+the application to parse about 500 MiB. FastAPI parses the body before the authentication dependency runs, so this cap is the only
+pre-authentication bound (security audit 2026-12-07, AS-05): every path not listed gets ``DEFAULT_BODY_LIMIT``.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from app.core.errors import PAYLOAD_TOO_LARGE, REQUEST_INVALID, build_body
 #: (compiled path pattern, maximum body bytes)
 LIMITS: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(r"^/api/v1/cases/[^/]+/evidence/domain/?$"), 8 * 1024 * 1024),
+    # Case evidence link route (AS-05, owner-approved 10 MiB; previously uncapped).
+    (re.compile(r"^/api/v1/cases/[^/]+/evidence/?$"), 10 * 1024 * 1024),
     # Stage 6A: up to MAX_ALERT_BATCH_SIZE (1000) alerts per request; 16 MiB is ~16 KiB per alert, far above real SIEM/EDR alerts.
     (re.compile(r"^/api/v1/alerts/ingest/?$"), 16 * 1024 * 1024),
     # Sysmon/telemetry ingest: schema allows 2000 events x 64 KiB (checked only AFTER the body is parsed). 64 MiB is half that theoretical
@@ -37,20 +40,25 @@ SMALL_BODY_LIMITS: tuple[tuple[re.Pattern[str], int], ...] = (
 )
 
 
+#: Cap for every request whose path matches no table entry (AS-05, owner-approved): 1 MiB.
+DEFAULT_BODY_LIMIT = 1024 * 1024
+
+
 class _TooLarge(Exception):
     pass
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app: Any, limits: tuple[tuple[re.Pattern[str], int], ...] = LIMITS) -> None:
+    def __init__(self, app: Any, limits: tuple[tuple[re.Pattern[str], int], ...] = LIMITS, default: int | None = None) -> None:
         self.app = app
         self.limits = limits
+        self.default = default
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = next((n for pat, n in self.limits if pat.match(scope.get("path", ""))), None)
+        limit = next((n for pat, n in self.limits if pat.match(scope.get("path", ""))), self.default)
         if limit is None:
             await self.app(scope, receive, send)
             return
@@ -113,4 +121,4 @@ class BodySizeLimitMiddleware:
         await send({"type": "http.response.body", "body": detail})
 
 
-__all__ = ["BodySizeLimitMiddleware", "LIMITS", "SMALL_BODY_LIMITS"]
+__all__ = ["BodySizeLimitMiddleware", "DEFAULT_BODY_LIMIT", "LIMITS", "SMALL_BODY_LIMITS"]

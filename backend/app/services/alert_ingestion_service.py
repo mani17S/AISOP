@@ -31,6 +31,7 @@ from app.models.evidence import ExtractedEntityModel, NormalizedEventModel, RawE
 from app.modules.alerts.adapter_protocol import AlertAdapterRegistry, get_default_registry
 from app.modules.evidence.entity_extractor import extract_entities
 from app.modules.evidence.hasher import compute_sha256
+from app.modules.evidence_domains.adapters import DOMAIN_ENVELOPE_REJECTED, declares_domain_schema
 from app.schemas.alert import CanonicalAlert
 from app.schemas.alert_ingest import (
     AlertIngestError,
@@ -247,6 +248,17 @@ class AlertIngestionService:
             errors=st.errors,
         )
 
+    @staticmethod
+    def _envelope_error(idx: int, raw_alert: Any) -> AlertIngestError | None:
+        """AS-08: an ``aisop.evidence/`` envelope is never accepted as an alert (checked before deduplication)."""
+        if not declares_domain_schema(raw_alert):
+            return None
+        return AlertIngestError(
+            alert_index=idx,
+            error=f"{DOMAIN_ENVELOPE_REJECTED}: aisop.evidence/ envelopes are accepted only through the case evidence import.",
+            raw_sample=None,
+        )
+
     def _select_adapter(
         self,
         request: AlertIngestRequest,
@@ -292,6 +304,11 @@ class AlertIngestionService:
             return
         raw_alert = request.alerts[idx]
         h = st.hashes[idx]
+
+        envelope_error = self._envelope_error(idx, raw_alert)
+        if envelope_error is not None:
+            st.errors.append(envelope_error)
+            return
 
         # Case A: Already in DB
         if h in st.existing_map:
@@ -441,6 +458,10 @@ class AlertIngestionService:
                 continue
             raw_alert = request.alerts[idx]
             h = st.hashes[idx]
+            envelope_error = self._envelope_error(idx, raw_alert)
+            if envelope_error is not None:
+                plan.append(("error", envelope_error))
+                continue
             if h in st.existing_map:
                 plan.append(("duplicate", st.existing_map[h]))
                 continue

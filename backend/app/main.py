@@ -23,7 +23,7 @@ from app.modules.threatintel.feeds.manager import LocalFeedManager
 from app.modules.threatintel.local_engine import LocalThreatIntelEngine
 from app.services import analysis_executor
 from app.middleware import RequestCorrelationMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
-from app.middleware.body_limit import SMALL_BODY_LIMITS, BodySizeLimitMiddleware
+from app.middleware.body_limit import DEFAULT_BODY_LIMIT, LIMITS, SMALL_BODY_LIMITS, BodySizeLimitMiddleware
 from app.middleware.security_events import SecurityEventsMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -101,7 +101,7 @@ def _freeze_gc_after_startup() -> None:
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application startup and shutdown hooks."""
     settings = get_settings()
-    validate_production_settings(settings)  # refuses to start in production with default DB credentials or wildcard CORS
+    validate_production_settings(settings)  # outside development: refuses a missing/weak DB password; production: wildcard CORS
     setup_logging(settings)
     logger.info(
         "Starting AISOP application",
@@ -185,10 +185,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Request body size limits for size-sensitive paths (Stage 6 closure: domain evidence import)
-    app.add_middleware(BodySizeLimitMiddleware)
-    # Second, separate cap for small-JSON write endpoints that have no byte limit of their own (OWASP API4:2023 review)
-    app.add_middleware(BodySizeLimitMiddleware, limits=SMALL_BODY_LIMITS)
+    # Request body size limits, enforced before routing and authentication: the bulk-ingest table (Stage 6 closure), the small-JSON
+    # write table (OWASP API4:2023 review), and a 1 MiB default for every other path (security audit AS-05).
+    app.add_middleware(BodySizeLimitMiddleware, limits=LIMITS + SMALL_BODY_LIMITS, default=DEFAULT_BODY_LIMIT)
 
     # Ingress Rate Limiting & Abuse Prevention Middleware (P3-H4). Added before the security headers so the headers also wrap its 429s.
     app.add_middleware(

@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from app.main import app as real_app
-from app.middleware.body_limit import LIMITS, BodySizeLimitMiddleware
+from app.middleware.body_limit import DEFAULT_BODY_LIMIT, LIMITS, BodySizeLimitMiddleware
 from tests.unit.test_multisource_api import MACHINE
 
 MiB = 1024 * 1024
@@ -74,6 +74,7 @@ async def test_streamed_oversize_body_is_413_not_fastapis_generic_400_and_readin
 @pytest.mark.parametrize("path, limit_mib", [
     ("/api/v1/alerts/ingest", 16),
     ("/api/v1/cases/00000000-0000-0000-0000-000000000000/evidence/domain", 8),
+    ("/api/v1/cases/00000000-0000-0000-0000-000000000000/evidence", 10),
     ("/api/v1/evidence/ingest", 64),
 ])
 async def test_every_protected_path_rejects_declared_and_streamed_oversize_with_413_before_authentication(path, limit_mib):
@@ -92,15 +93,57 @@ async def test_a_body_just_under_the_limit_is_not_rejected_by_the_middleware():
     assert r.status_code != 413                                            # whatever the app answers (401/422), the limiter let it through
 
 
+EVIDENCE = "/api/v1/cases/00000000-0000-0000-0000-000000000000/evidence"
+
+
 @pytest.mark.anyio
-async def test_unlisted_paths_are_not_limited_by_this_middleware():
+async def test_case_evidence_route_accepts_9_mib_but_rejects_11_mib_before_authentication():
+    # AS-05 (security audit 2026-12-07): the evidence link route was uncapped and its body was parsed before authentication.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=real_app), base_url="http://t") as c:
-        r = await c.post("/api/v1/cases/00000000-0000-0000-0000-000000000000/evidence", content=b"x" * (9 * MiB), headers={"content-type": "application/json"})
-    assert r.status_code != 413
+        ok = await c.post(EVIDENCE, content=b"x" * (9 * MiB), headers={"content-type": "application/json"})
+        big = await c.post(EVIDENCE, content=b"x" * (11 * MiB), headers={"content-type": "application/json"})
+        chunked = await c.post(EVIDENCE, content=stream(12 * MiB, {"bytes": 0}), headers={"content-type": "application/json"})
+    assert ok.status_code != 413                                           # under the 10 MiB cap: whatever the app answers, not the limiter
+    for r in (big, chunked):                                               # no credentials sent: rejected before authentication
+        assert r.status_code == 413 and r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", [
+    "/api/v1/cases/00000000-0000-0000-0000-000000000000/investigations/multisource/stress-test",
+    "/api/v1/cases/00000000-0000-0000-0000-000000000000/evidence/integrity-check",
+    "/api/v1/some/unlisted/path",
+])
+async def test_unlisted_paths_get_the_1_mib_default_cap_before_authentication(path):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=real_app), base_url="http://t") as c:
+        declared = await c.post(path, content=b"x" * (2 * MiB), headers={"content-type": "application/json"})
+        small = await c.post(path, content=b"{}", headers={"content-type": "application/json"})
+    assert declared.status_code == 413 and declared.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+    assert small.status_code != 413
+
+
+@pytest.mark.anyio
+async def test_default_cap_also_stops_a_streamed_body_without_content_length():
+    # No unlisted route of the real app reads a body, so a probe route that does read one shows the byte counter applies the default.
+    app = FastAPI()
+
+    @app.post("/api/v1/unlisted")
+    async def handler(b: Body):
+        return {"n": len(b.records)}
+
+    app.add_middleware(BodySizeLimitMiddleware, limits=(), default=DEFAULT_BODY_LIMIT)
+    sent = {"bytes": 0}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        ok = await c.post("/api/v1/unlisted", content=stream(256 * 1024, {"bytes": 0}, chunk=256 * 1024), headers={"content-type": "application/json"})
+        big = await c.post("/api/v1/unlisted", content=stream(4 * MiB, sent, chunk=256 * 1024), headers={"content-type": "application/json"})
+    assert ok.status_code == 200
+    assert big.status_code == 413 and big.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+    assert sent["bytes"] <= 1 * MiB + 512 * 1024                           # cut off near the 1 MiB default
 
 
 def test_limit_table_and_middleware_position():
-    assert [n for _p, n in LIMITS] == [8 * MiB, 16 * MiB, 64 * MiB]
+    assert [n for _p, n in LIMITS] == [8 * MiB, 10 * MiB, 16 * MiB, 64 * MiB]
+    assert DEFAULT_BODY_LIMIT == 1 * MiB
     assert all(isinstance(p, re.Pattern) for p, _n in LIMITS)
     # Starlette keeps user middleware outermost-first: the limiter was added first, so it is the INNERMOST user layer (closest to the
     # router), under correlation, rate-limit, CORS and security headers. Responses it generates therefore pass through all of them.

@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.modules.evidence.hasher import compute_sha256
+from app.modules.evidence_domains.model import TimeStatus
 from app.schemas.entities import (
     DnsEntity,
     FileEntity,
@@ -114,7 +115,8 @@ class SysmonParser:
         event_id_str = str(event_id_val) if event_id_val is not None else "0"
 
         # Timestamp extraction
-        timestamp = self._parse_timestamp(flattened)
+        # AS-10: a missing or unparseable time stays absent (never ingestion time); time_status says why.
+        timestamp, time_status = self._parse_timestamp(flattened)
 
         # Host extraction
         host = self._extract_host(flattened)
@@ -194,6 +196,7 @@ class SysmonParser:
             event_id=event_id_str,
             event_type=event_type,
             timestamp=timestamp,
+            time_status=time_status.value,
             provider="Microsoft-Windows-Sysmon",
             action=action,
             outcome="success",
@@ -255,7 +258,11 @@ class SysmonParser:
                 return lowered_map[cand_lower]
         return None
 
-    def _parse_timestamp(self, data: dict[str, Any]) -> datetime:
+    # Sysmon EventData.UtcTime and System.TimeCreated.@SystemTime are UTC by definition of those formats.
+    _DOCUMENTED_UTC_KEYS = frozenset({"utctime", "timecreated"})
+
+    def _parse_timestamp(self, data: dict[str, Any]) -> tuple[datetime | None, TimeStatus]:
+        """Return (event time, time status). Never substitutes the ingestion time for a missing or invalid value."""
         candidates = [
             "UtcTime",
             "utctime",
@@ -264,7 +271,17 @@ class SysmonParser:
             "timestamp",
             "@timestamp",
         ]
-        ts_val = self._find_case_insensitive(data, candidates)
+        lowered = {k.lower(): (k, v) for k, v in data.items()}
+        key_used: str | None = None
+        ts_val: Any = None
+        for cand in candidates:
+            hit = lowered.get(cand.lower())
+            if hit is not None and hit[1] is not None:
+                key_used, ts_val = cand.lower(), hit[1]
+                break
+
+        if ts_val is None:
+            return None, TimeStatus.MISSING
 
         if isinstance(ts_val, dict) and "@SystemTime" in ts_val:
             ts_val = ts_val["@SystemTime"]
@@ -273,13 +290,16 @@ class SysmonParser:
             cleaned = ts_val.strip().replace(" ", "T")
             try:
                 dt = datetime.fromisoformat(cleaned)
-                if dt.tzinfo is None:
-                    return dt.replace(tzinfo=timezone.utc)
-                return dt
-            except Exception:
-                pass
+            except ValueError:
+                return None, TimeStatus.INVALID
+            if dt.tzinfo is None:
+                status = TimeStatus.VALID if key_used in self._DOCUMENTED_UTC_KEYS else TimeStatus.NAIVE_ASSUMED_UTC
+                return dt.replace(tzinfo=timezone.utc), status
+            return dt, TimeStatus.VALID
 
-        return datetime.now(timezone.utc)
+        if isinstance(ts_val, str):
+            return None, TimeStatus.MISSING
+        return None, TimeStatus.INVALID
 
     def _extract_host(self, data: dict[str, Any]) -> HostEntity | None:
         hostname = self._find_case_insensitive(

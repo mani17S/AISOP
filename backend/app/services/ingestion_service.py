@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from app.core.logging import redact_sensitive_data
@@ -23,6 +24,7 @@ from app.modules.evidence.entity_extractor import extract_entities
 from app.modules.evidence.hasher import compute_sha256
 from app.modules.evidence.parser_protocol import ParserRegistry
 from app.modules.evidence.sysmon_parser import SysmonParser
+from app.modules.evidence_domains.adapters import DOMAIN_ENVELOPE_REJECTED, declares_domain_schema
 from app.schemas.ingest import IngestError, IngestRequest, IngestResponse
 from loguru import logger
 from sqlalchemy import select
@@ -141,6 +143,16 @@ class IngestionService:
         # 4. Process each event with full atomic savepoint isolation
         for idx, raw_event in enumerate(request.events):
             try:
+                # AS-08: an aisop.evidence/ envelope is accepted only through the case evidence import (before dedup).
+                if declares_domain_schema(raw_event):
+                    errors.append(
+                        IngestError(
+                            event_index=idx,
+                            error=f"{DOMAIN_ENVELOPE_REJECTED}: aisop.evidence/ envelopes are accepted only through the case evidence import.",
+                        )
+                    )
+                    continue
+
                 sha256_hash = event_hashes[idx]
                 if sha256_hash is None:
                     # Retry hashing if precomputation failed to capture exact error
@@ -217,17 +229,21 @@ class IngestionService:
 
                         # 2. Process each normalized event and extracted entities
                         for canonical in canonical_events:
+                            payload = canonical.model_dump(mode="json")
+                            # AS-10: event_timestamp is NOT NULL. For an undated record it holds the ingestion time and the
+                            # payload says so (same convention as the domain evidence path; see stored_event_time_unknown).
+                            payload["event_timestamp_is_ingestion_time"] = canonical.timestamp is None
                             norm_model = NormalizedEventModel(
                                 id=canonical.id,
                                 raw_evidence_id=raw_record.id,
                                 event_id=canonical.event_id,
                                 event_type=canonical.event_type,
-                                event_timestamp=canonical.timestamp,
+                                event_timestamp=canonical.timestamp or raw_record.ingested_at or datetime.now(timezone.utc),
                                 provider=canonical.provider,
                                 action=canonical.action,
                                 outcome=canonical.outcome,
                                 severity=canonical.severity,
-                                normalized_payload=canonical.model_dump(mode="json"),
+                                normalized_payload=payload,
                             )
                             session.add(norm_model)
                             event_norm_count += 1

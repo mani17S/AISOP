@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.models.evidence import NormalizedEventModel
+from app.modules.evidence_domains.model import stored_event_time_unknown
 from app.modules.ai.context_builder import (
     IncompleteContextOverflowError,
     InvestigationContextBuilder,
@@ -36,6 +37,7 @@ from app.modules.ai.guardrails import (
 )
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.ai.llm.exceptions import (
+    RESPONSE_PARSING_FAILED_REASON,
     safe_fallback_reason,
     LLMConnectionError,
     LLMError,
@@ -174,8 +176,13 @@ class InvestigationPipelineService:
         context_events: list[ContextEventItem] = []
         extracted_entities_for_ti: list[ExtractedEntityItem] = []
         target_hosts_set: set[str] = set()
+        undated_count = 0
 
         for ev in orm_events:
+            # AS-10 / Stage 7A (D1), same rule as the case path: a record with no usable event time carries its INGESTION time in
+            # event_timestamp, so it matched this window by ingestion time only. It is kept out of the time-ordered context and
+            # disclosed below; its entities still feed non-temporal enrichment.
+            is_undated = stored_event_time_unknown(ev.normalized_payload)
             raw_hash = (
                 ev.raw_evidence.sha256_hash
                 if ev.raw_evidence and ev.raw_evidence.sha256_hash
@@ -189,27 +196,29 @@ class InvestigationPipelineService:
             target_hosts_set.add(source_id)
             summary = f"{ev.event_type} {ev.action} on {source_id}"
 
+            if not is_undated:
+                ts = ev.event_timestamp
+                if ts is not None and ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                elif ts is not None:
+                    ts = ts.astimezone(timezone.utc)
 
-            ts = ev.event_timestamp
-            if ts is not None and ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
-            elif ts is not None:
-                ts = ts.astimezone(timezone.utc)
-
-            c_ev = ContextEventItem(
-                event_uuid=ev.id,
-                raw_evidence_sha256=raw_hash,
-                event_id=str(ev.event_id),
-                event_type=ev.event_type,
-                timestamp_utc=ts,
-                action=ev.action,
-                outcome=ev.outcome or "unknown",
-                severity=ev.severity or "informational",
-                source_identifier=source_id,
-                summary=summary,
-                attributes=dict(ev.normalized_payload or {}),
-            )
-            context_events.append(c_ev)
+                c_ev = ContextEventItem(
+                    event_uuid=ev.id,
+                    raw_evidence_sha256=raw_hash,
+                    event_id=str(ev.event_id),
+                    event_type=ev.event_type,
+                    timestamp_utc=ts,
+                    action=ev.action,
+                    outcome=ev.outcome or "unknown",
+                    severity=ev.severity or "informational",
+                    source_identifier=source_id,
+                    summary=summary,
+                    attributes=dict(ev.normalized_payload or {}),
+                )
+                context_events.append(c_ev)
+            else:
+                undated_count += 1
 
             for ent in ev.entities or []:
                 extracted_entities_for_ti.append(
@@ -278,8 +287,13 @@ class InvestigationPipelineService:
 
         # ── 4. ASSEMBLE CANONICAL INVESTIGATION CONTEXT ──────────────────────
         uncertainty_flags: list[str] = []
-        if not context_events:
+        if not context_events and not undated_count:
             uncertainty_flags.append("NO_TELEMETRY_IN_SCOPE: No security events recorded in the specified time window")
+        if undated_count:
+            # Same wording as the case and incident paths (workflow.py UNDATED_OBSERVATIONS).
+            uncertainty_flags.append(
+                f"UNDATED_OBSERVATIONS: {undated_count} observation(s) have no usable event time and were not placed on the timeline"
+            )
         if retrieval_uncertainty:
             uncertainty_flags.append(retrieval_uncertainty)
 
@@ -449,12 +463,12 @@ class InvestigationPipelineService:
                 if attempt == 0 and is_truncated_parse:
                     inv_logger.warning(
                         "Synthesis output was truncated, triggering bounded retry",
-                        error=str(exc),
+                        error_type=type(exc).__name__,
                         attempt=attempt,
                     )
                     continue
-                inv_logger.warning("Failed to parse structured LLM response", error=str(exc))
-                fallback_reason = f"Response parsing failure: {exc}"
+                inv_logger.warning("Failed to parse structured LLM response", error_type=type(exc).__name__)
+                fallback_reason = RESPONSE_PARSING_FAILED_REASON
                 validation_result = _build_fallback_result(fallback_reason)
                 break
 
@@ -463,4 +477,13 @@ class InvestigationPipelineService:
 
         # 3C-R: the sufficiency verdict must reach the analyst-facing output, not only the prompt.
         validation_result = apply_sufficiency_disclosure(validation_result, assessment)
+
+        # "Event time unknown" must reach the analyst-facing output whatever the model produced (deterministic; as the case path).
+        undated_flags = [f for f in context.uncertainty_flags if f.startswith("UNDATED_OBSERVATIONS")]
+        _gaps = list(validation_result.output.uncertainty_and_data_gaps)
+        _add = [f for f in undated_flags if f not in _gaps]
+        if _add:
+            validation_result = validation_result.model_copy(
+                update={"output": validation_result.output.model_copy(update={"uncertainty_and_data_gaps": _gaps + _add})}
+            )
         return validation_result, context

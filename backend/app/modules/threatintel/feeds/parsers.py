@@ -203,7 +203,7 @@ class FeodoTrackerParser(BaseFeedParser):
                 verdict=ThreatVerdict.MALICIOUS,
                 threat_category="botnet_c2",
                 malware_family=malware_name,
-                confidence=100.0,
+                confidence=None,  # AS-46: Feodo states no confidence; never invent one
                 first_seen=first_seen_dt,
                 last_seen=last_seen_dt,
                 feed_retrieved_at=retrieval_time,

@@ -71,6 +71,11 @@ class LLMResponseError(LLMError):
 RESPONSE_TOO_LARGE = "response_too_large"
 
 
+#: Fixed fallback_reason for a model answer that could not be parsed. The parser's message can quote model output (an echoed
+#: id, a pydantic input snippet), so it is never copied into the analyst-facing fallback (security audit 2026-12-07, AS-16).
+RESPONSE_PARSING_FAILED_REASON = "Response parsing failure (llm_response_unparseable)"
+
+
 def safe_fallback_reason(exc: BaseException) -> str:
     """
     Fixed, analyst-facing reason for a failed model call (it reaches fallback_reason, the summary and the API).

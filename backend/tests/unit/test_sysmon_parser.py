@@ -478,7 +478,9 @@ def test_sysmon_invalid_timestamp_graceful_fallback():
     ev = {"EventID": 1, "UtcTime": "invalid-timestamp-value", "Image": "test.exe"}
     events = parser.parse(ev)
     assert len(events) == 1
-    assert events[0].timestamp is not None
+    # AS-10: an unparseable time is never replaced by ingestion time.
+    assert events[0].timestamp is None
+    assert events[0].time_status == "invalid"
 
 
 def test_sysmon_can_parse_negative_cases():

@@ -100,7 +100,7 @@ def test_feodo_tracker_parser_csv():
     assert rec1.verdict == ThreatVerdict.MALICIOUS
     assert rec1.threat_category == "botnet_c2"
     assert rec1.malware_family == "QakBot"
-    assert rec1.confidence == 100.0
+    assert rec1.confidence is None  # AS-46: Feodo states no confidence
     assert rec1.source_feed == "feodo_tracker"
     assert rec1.licence == "CC0 1.0 (Public Domain)"
     assert "qakbot" in rec1.tags
