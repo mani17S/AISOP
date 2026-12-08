@@ -151,6 +151,14 @@ class Settings(BaseSettings):
             "decision to send prompts and evidence text to an external AI service (Cloudflare Workers AI). Use for synthetic demo data only."
         ),
     )
+    LLM_EXTERNAL_DATA_ACK: str = Field(
+        default="",
+        description=(
+            "Required, in addition to the opt-in flags, before any non-local AI endpoint is built (Cloudflare Workers AI, a non-loopback "
+            "OpenAI-compatible URL or a non-loopback Ollama URL). The only accepted value is 'synthetic_only': the operator's statement that "
+            "this deployment processes synthetic data only. Empty (default) = every non-local provider is refused."
+        ),
+    )
     CLOUDFLARE_ACCOUNT_ID: str | None = Field(default=None, description="Cloudflare account id (not secret). Needed only for the external provider.")
     CLOUDFLARE_AI_API_TOKEN: SecretStr | None = Field(
         default=None,

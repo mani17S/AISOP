@@ -29,6 +29,7 @@ def _settings(**over) -> Settings:
     base = dict(
         _env_file=None, LLM_ENABLED=True, LLM_PROVIDER="openai_compatible", LLM_ALLOW_EXTERNAL_PROVIDER=True,
         OPENAI_COMPATIBLE_BASE_URL=BASE, OPENAI_COMPATIBLE_API_KEY=KEY, OPENAI_COMPATIBLE_MODEL=MODEL,
+        LLM_EXTERNAL_DATA_ACK="synthetic_only",
     )
     base.update(over)
     return Settings(**base)

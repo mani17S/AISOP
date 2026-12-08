@@ -129,7 +129,12 @@ def test_non_local_endpoints_fail_closed_unless_explicitly_allowed(url):
     with pytest.raises(LLMConfigurationError) as ei:
         get_llm_provider(fresh(OLLAMA_BASE_URL=url))
     assert url not in str(ei.value) and "LLM_ALLOW_NON_LOCAL_ENDPOINT" in str(ei.value)
-    assert isinstance(get_llm_provider(fresh(OLLAMA_BASE_URL=url, LLM_ALLOW_NON_LOCAL_ENDPOINT=True)), OllamaProvider)
+    # Security audit 2026-12-07 (D-05/D-06): the flag alone no longer suffices; https and LLM_EXTERNAL_DATA_ACK are also required.
+    https_url = "https://" + url.split("://", 1)[1]
+    assert isinstance(
+        get_llm_provider(fresh(OLLAMA_BASE_URL=https_url, LLM_ALLOW_NON_LOCAL_ENDPOINT=True, LLM_EXTERNAL_DATA_ACK="synthetic_only")),
+        OllamaProvider,
+    )
 
 
 @pytest.mark.parametrize("url", ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434", "http://127.0.0.7:11434", "http://LOCALHOST:11434"])

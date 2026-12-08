@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 import httpx
-from app.modules.ai.llm.locality import assert_endpoint_allowed
+from app.modules.ai.llm.locality import assert_ollama_endpoint_allowed
 from app.core.config import Settings, get_settings
 from app.core.logging import redact_sensitive_data
 from app.modules.ai.embeddings.exceptions import (
@@ -64,7 +64,7 @@ class OllamaEmbedder:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         cfg = settings or get_settings()
-        assert_endpoint_allowed(cfg.OLLAMA_BASE_URL, cfg.LLM_ALLOW_NON_LOCAL_ENDPOINT)  # local-first: same rule as the chat provider
+        assert_ollama_endpoint_allowed(cfg, provider="ollama_embedding")  # local-first: same rule as the chat provider
         self._base_url = cfg.OLLAMA_BASE_URL.rstrip("/")
         self._model = cfg.EMBEDDING_MODEL
         self._expected_dim = cfg.EMBEDDING_DIMENSIONS

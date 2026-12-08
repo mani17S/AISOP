@@ -449,9 +449,10 @@ def test_get_llm_provider_factory() -> None:
     """Verify factory returns configured provider and rejects unknown types."""
     settings = Settings(
         LLM_PROVIDER="ollama",
-        OLLAMA_BASE_URL="http://test-server:11434",
+        OLLAMA_BASE_URL="https://test-server:11434",
         OLLAMA_MODEL="llama3.1:8b",
         LLM_ALLOW_NON_LOCAL_ENDPOINT=True,  # Task 2 local-first guard: a non-local endpoint now needs this explicit opt-in
+        LLM_EXTERNAL_DATA_ACK="synthetic_only",  # and https plus the data acknowledgement (security audit 2026-12-07, D-05/D-06)
     )
     provider = get_llm_provider(settings)
     assert isinstance(provider, OllamaProvider)

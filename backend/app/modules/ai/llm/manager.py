@@ -14,7 +14,7 @@ from typing import Any, Callable
 from app.core.config import Settings, get_settings
 from app.modules.ai.llm.exceptions import LLMConfigurationError, LLMError
 from app.modules.ai.llm.inert import InertLLMProvider
-from app.modules.ai.llm.locality import assert_endpoint_allowed
+from app.modules.ai.llm.locality import assert_endpoint_allowed, assert_ollama_endpoint_allowed, require_external_data_ack
 from app.modules.ai.llm.protocol import LLMProvider
 from app.modules.ai.providers.ollama.provider import OllamaProvider
 
@@ -43,7 +43,7 @@ def registered_llm_providers() -> list[str]:
 
 
 def _ollama_factory(cfg: Settings) -> LLMProvider:
-    assert_endpoint_allowed(cfg.OLLAMA_BASE_URL, cfg.LLM_ALLOW_NON_LOCAL_ENDPOINT)
+    assert_ollama_endpoint_allowed(cfg)  # non-local: opt-in flag, https and LLM_EXTERNAL_DATA_ACK (audit D-05/D-06)
     return OllamaProvider(
         base_url=cfg.OLLAMA_BASE_URL,
         model=cfg.OLLAMA_MODEL,
@@ -67,6 +67,7 @@ def require_external_opt_in(cfg: Settings) -> tuple[str, Any]:
         )
     if not cfg.CLOUDFLARE_ACCOUNT_ID or cfg.CLOUDFLARE_AI_API_TOKEN is None or not cfg.CLOUDFLARE_AI_API_TOKEN.get_secret_value():
         raise LLMConfigurationError("The external AI provider needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_API_TOKEN.")
+    require_external_data_ack(cfg.LLM_EXTERNAL_DATA_ACK, provider="cloudflare_workers_ai", host="api.cloudflare.com")
     return cfg.CLOUDFLARE_ACCOUNT_ID, cfg.CLOUDFLARE_AI_API_TOKEN
 
 
@@ -109,6 +110,7 @@ def _openai_compatible_factory(cfg: Settings) -> LLMProvider:
             )
         if parts.scheme.lower() != "https":
             raise LLMConfigurationError("An external OpenAI-compatible endpoint must use https.")
+        require_external_data_ack(cfg.LLM_EXTERNAL_DATA_ACK, provider="openai_compatible", host=parts.hostname or "")
     return OpenAICompatibleProvider(
         base_url=base_url,
         model=model,

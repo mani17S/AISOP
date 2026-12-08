@@ -31,7 +31,7 @@ ACCOUNT = "a" * 32
 def _settings(**over) -> Settings:
     base = dict(
         _env_file=None, LLM_ENABLED=True, LLM_PROVIDER="cloudflare_workers_ai", LLM_ALLOW_EXTERNAL_PROVIDER=True,
-        CLOUDFLARE_ACCOUNT_ID=ACCOUNT, CLOUDFLARE_AI_API_TOKEN=TOKEN,
+        CLOUDFLARE_ACCOUNT_ID=ACCOUNT, CLOUDFLARE_AI_API_TOKEN=TOKEN, LLM_EXTERNAL_DATA_ACK="synthetic_only",
     )
     base.update(over)
     return Settings(**base)

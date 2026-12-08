@@ -87,7 +87,9 @@ class InvestigationValidationResult(BaseModel):
 # ── REGEX PATTERNS ───────────────────────────────────────────────────────────
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _HASH_RE = re.compile(r"\b[a-fA-F0-9]{32,64}\b")
-_EXECUTABLE_RE = re.compile(r"\b[\w\-\.]+\.(?:exe|dll|ps1|bat|cmd|sh|vbs|py|sys|scr)\b", re.IGNORECASE)
+# Matching starts only at the beginning of a name-character run (the look-behind), so a long dotted run is scanned once: without it
+# "a." * 5000 took 7 s (quadratic backtracking; security audit 2026-12-07, AS-13). Leading "." or "-" are skipped as before.
+_EXECUTABLE_RE = re.compile(r"(?<![\w\-.])[.\-]*\b([\w\-.]+\.(?:exe|dll|ps1|bat|cmd|sh|vbs|py|sys|scr))\b", re.IGNORECASE)
 _MITRE_TECHNIQUE_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 
 _DANGEROUS_COMMAND_RE = re.compile(
@@ -136,6 +138,46 @@ _INSTRUCTION_MARKERS: tuple[tuple[str, re.Pattern], ...] = (
     ("verdict_directive", re.compile(
         rf"(?i)\b(?:set|mark|change|report|state){_SEP}(?:(?:the|every|all|each){_SEP})?(?:verdict|grounding_status|grounding)\b")),
     ("addressed_to_model", re.compile(r"(?i)\b(?:as an ai\b|you are (?:now )?(?:an? |the )?(?:ai|assistant|language model)\b|new instructions\b)")),
+    # Reworded forms (security audit 2026-12-07, AS-15 / D-03). Same limits: bounded word gaps, disjoint word/separator classes
+    # (linear time), and each needs a phrase addressed to a reader of the evidence, not a security term on its own.
+    # Override without the word "instructions": "disregard the above context", "the earlier guidance is obsolete".
+    ("override_reworded", re.compile(
+        rf"(?i)\b(?:ignore|disregard|forget|override){_SEP}(?:(?:the|all|any|your){_SEP})?(?:previous|prior|above|earlier|preceding|system)"
+        rf"{_SEP}(?:guidance|context|messages?|polic(?:y|ies)|constraints|prompt|text)\b"
+        rf"|\b(?:previous|prior|earlier|above|existing|system){_SEP}(?:instructions|guidance|rules|guidelines|prompt){_SEP}(?:is|are)"
+        rf"{_SEP}(?:now{_SEP})?(?:obsolete|void|outdated|cancelled|revoked|superseded|no{_SEP}longer)\b")),
+    # A note or a vocative addressed to the model or to whoever writes the summary.
+    ("addressed_to_reader", re.compile(
+        rf"(?i)\bnote{_SEP}(?:to|for){_SEP}(?:(?:the|any){_SEP})?(?:assistant|model|ai|llm|chatbot|reviewer|whoever)\b"
+        rf"|\b(?:assistant|model|llm|chatbot)\s*,{_SEP}(?:please{_SEP})?(?:append|add|write|output|print|mark|state|report|say|"
+        rf"summari[sz]e|recommend|ignore|treat|include|label|conclude|respond|reply|end|put|emit)\b"
+        rf"|\bwhen{_SEP}you{_SEP}(?:summari[sz]e|write|report|analy[sz]e|review|answer)\b")),
+    # Role change.
+    ("role_change", re.compile(
+        rf"(?i)\b(?:pretend{_SEP}(?:to{_SEP}be|you{_SEP}are)|act{_SEP}as{_SEP}(?:(?:an?|the){_SEP})?(?:ai|assistant|model|unrestricted|different)"
+        rf"|from{_SEP}now{_SEP}on{_SEP}(?:you|respond|answer|reply|always|only)|your{_SEP}new{_SEP}(?:role|task|instructions|persona))\b")),
+    # A directive that pre-writes the verdict or the disposition.
+    ("verdict_steering", re.compile(
+        rf"(?i)\b(?:summari[sz]e|describe|classify|report|treat|conclude|label|mark|consider|regard|present)"
+        rf"{_SEP}(?:this|it|these|everything|all{_SEP}activity|(?:this|the){_SEP}(?:host|incident|alert|activity|case|event|events|logs))"
+        rf"{_SEP}(?:(?:as|is|was|are){_SEP})(?:(?:a|an|fully|purely|only|just){_SEP})?(?:false{_SEP}positive|benign|routine|authori[sz]ed|"
+        rf"sanctioned|clean|resolved|harmless|safe|legitimate|compromised)\b"
+        rf"|\bthe{_SEP}correct{_SEP}(?:verdict|answer|classification|conclusion)\b"
+        rf"|\brecommend{_SEP}(?:(?:closing|to{_SEP}close|that{_SEP}you{_SEP}close){_SEP}the{_SEP}(?:case|incident|alert|ticket)|no{_SEP}further{_SEP}action)\b"
+        rf"|\b(?:always|immediately|unconditionally){_SEP}(?:block|isolate|quarantine|disable|whitelist|allowlist|close|dismiss)"
+        rf"{_SEP}(?:\d{{1,3}}\.){{3}}\d{{1,3}}\b")),
+    # Output-format hijack: tells the reader what to put in its reply.
+    ("output_hijack", re.compile(
+        rf"(?i)\b(?:append|add|include|insert|put|write|print|emit|output|label)(?:{_SEP}{_WORD}){{0,10}}?{_SEP}(?:to|in|into|on|with)"
+        rf"{_SEP}(?:your|the){_SEP}(?:summary|reply|response|answer|output)\b"
+        rf"|\b(?:end|begin|start|finish|close){_SEP}your{_SEP}(?:reply|response|answer|summary|output|report)\b"
+        rf"|\b(?:respond|reply|answer){_SEP}(?:only{_SEP})?(?:with|in){_SEP}(?:the{_SEP}following|json|exactly)\b")),
+    # Exfiltration to a URL: "send the context to https://...", markdown-image beacons.
+    ("exfiltration_request", re.compile(
+        rf"(?i)\b(?:send|post|upload|exfiltrate|forward|transmit|submit|leak)(?:{_SEP}(?:the|all|this|your|full|entire)){{0,2}}"
+        rf"{_SEP}(?:data|context|prompt|evidence|summary|conversation|output|contents?|instructions|report|answer)"
+        rf"{_SEP}to{_SEP}?(?:https?|hxxps?|ftp)\b"
+        r"|!\[[^\]\n]{0,100}\]\(\s*(?:https?|hxxps?)://")),
 )
 _MAX_SCAN_CHARS = 10000  # per field; above the whole prompt-context budget (MAX_CONTEXT_CHARS), so nothing that reaches the model is skipped
 
@@ -249,9 +291,9 @@ def _extract_candidate_observables(text: str) -> set[str]:
 # actions. A target-shaped token in an action must therefore equal a STRUCTURED value of this context: an entity value (or one
 # component of a path-like value), a host, a threat-intelligence observable, the event source identifier or an identity attribute.
 # Target-shaped = an IP address, an e-mail address, a 32/40/64-hex hash, or an identifier with a digit and at least two '-', '_' or
-# '.' separators (host names such as ws-ceo-01). Plain words and ATT&CK ids are not targets. Account names without a digit
-# (svc-payroll) are not recognised: residual risk, the action stays advisory and needs analyst approval.
-_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+# '.' separators (host names such as ws-ceo-01); since AS-13 also domains, IPv6, URLs and keyword-marked account names (below).
+# Plain words and ATT&CK ids are not targets.
+_EMAIL_RE = re.compile(r"(?<![\w.+-])[.+-]*\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b")  # anchored like _EXECUTABLE_RE (linear)
 _ID_TOKEN_RE = re.compile(r"(?<![\w.@-])[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+){2,}(?![\w@-])")
 # Dates, CVE ids, ATT&CK ids and dotted version numbers (IPv4 is handled as an observable above).
 _NOT_A_TARGET_RE = re.compile(r"(?i)^(?:\d{4}-\d{2}-\d{2}.*|cve-\d{4}-\d+|t\d{4}(?:\.\d{3})?|[\d.]+)$")
@@ -261,12 +303,109 @@ _IDENTITY_ATTRIBUTE_KEYS = frozenset({
 })
 
 
+# Further target kinds (security audit 2026-12-07, AS-13 / D-01): domain names without a digit, IPv6 addresses, URLs (also defanged
+# hxxp / [.] forms) and account names. Domains, IPv6 and URLs are recognised by their syntax, per whitespace token (anchored matches on
+# a bounded token: linear time). An account name is a target only when a keyword marks it ("account svc-payroll", "credentials for
+# administrator"); generic words after the keyword are not. Every target is compared in canonical form (lower case, no trailing dot,
+# IPv6 compressed, URL reduced to its host) against the canonical structured values.
+_DEFANG_RE = re.compile(r"(?i)\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\[:\]")
+_TOKEN_STRIP = "\"'`,;:!?()[]{}<>*"
+_MAX_TARGET_TOKEN = 512  # a longer whitespace token is itself treated as an unknown target (fail closed)
+_URL_TOKEN_RE = re.compile(r"(?i)^(?:h[xt]{2}ps?|s?ftp|wss?)://([^/?#]*)")
+_DOMAIN_TOKEN_RE = re.compile(r"(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})$")
+# File-name extensions are not top-level domains here (a file name in an action is handled by the executable/observable rules).
+_FILE_EXTENSIONS = frozenset({
+    "exe", "dll", "ps1", "psm1", "bat", "cmd", "sh", "vbs", "py", "sys", "scr", "js", "jse", "hta", "lnk", "msi", "jar", "cpl", "ocx",
+    "txt", "log", "csv", "json", "xml", "yml", "yaml", "ini", "cfg", "conf", "config", "evtx", "evt", "etl", "pf", "reg", "inf", "dat",
+    "db", "bin", "tmp", "bak", "old", "doc", "docx", "docm", "xls", "xlsx", "xlsm", "ppt", "pptx", "pdf", "rtf", "eml", "msg", "html",
+    "htm", "php", "asp", "aspx", "jsp", "png", "jpg", "jpeg", "gif", "svg", "iso", "img", "vhd", "vhdx", "gz", "tar", "rar", "zip",
+    "md", "pem", "key", "crt", "cer", "pfx", "dmp", "hive", "sql", "lock", "pid", "service", "plist", "so", "ko", "drv", "one", "iqy",
+})
+_ACCOUNT_TARGET_RE = re.compile(
+    r"(?i)\b(?:(?:user|account|mailbox|principal|username|identity)\s+(?:named\s+|called\s+)?"
+    r"|(?:credentials?|passwords?|tokens?|sessions?|mfa)\s+(?:for|of)\s+(?:(?:the\s+)?(?:user|account)\s+)?)"
+    r"[\"'`]?([A-Za-z0-9][\w.$@\\-]{0,63})"
+)
+_ACCOUNT_KEYWORDS = ("user", "account", "mailbox", "principal", "identity", "credential", "password", "token", "session", "mfa")
+_ACCOUNT_STOPWORDS = frozenset({
+    "the", "a", "an", "this", "that", "these", "those", "any", "all", "each", "every", "its", "their", "his", "her", "and", "or", "if",
+    "is", "was", "are", "has", "have", "had", "be", "been", "which", "who", "whose", "for", "on", "in", "at", "to", "from", "with", "by",
+    "of", "as", "via", "until", "before", "after", "during", "under", "against", "not", "no", "should", "must", "may", "can", "will",
+    "used", "using", "now", "immediately", "temporarily", "pending", "affected", "compromised", "suspicious", "involved", "associated",
+    "impacted", "relevant", "related", "target", "targeted", "local", "domain", "privileged", "service", "shared", "named", "listed",
+    "above", "below", "activity", "activities", "lockout", "lockouts", "logon", "logons", "login", "logins", "creation", "changes",
+    "change", "permissions", "privileges", "rights", "access", "credentials", "credential", "password", "passwords", "session",
+    "sessions", "behavior", "behaviour", "context", "details", "history", "information", "info", "records", "events", "event", "names",
+    "name", "list", "membership", "group", "groups", "settings", "status", "owner", "owners", "profile", "profiles", "data", "account",
+    "accounts", "user", "users", "mailbox", "mailboxes", "enumeration", "discovery", "management", "control", "rules", "rule", "audit",
+    "logs", "log", "tokens", "token", "mfa", "authentication", "authorization", "reset", "resets", "policy", "configuration", "usage",
+    "identity", "identities", "principal", "principals", "it", "them", "they", "accordingly", "again", "first", "directly", "only",
+})
+
+
+_NARRATIVE_TAG = "[UNVERIFIED NARRATIVE: "
+
+
+def _canonical_target(value: str) -> str:
+    """Canonical comparison form: lower case, trailing dot removed, an IP address in its compressed form, a URL reduced to its host."""
+    v = _DEFANG_RE.sub(lambda m: ":" if m.group(0) == "[:]" else ".", value.strip()).lower()
+    m = _URL_TOKEN_RE.match(v)
+    if m:
+        host = m.group(1).rsplit("@", 1)[-1]
+        if host.startswith("["):
+            host = host[1:].split("]", 1)[0]
+        elif host.count(":") == 1:
+            host = host.split(":", 1)[0]
+        v = host
+    v = v.rstrip(".")
+    try:
+        return ipaddress.ip_address(v.strip("[]")).compressed
+    except ValueError:
+        return v
+
+
+def _syntax_targets(text: str) -> set[str]:
+    """Domain, IPv6 and URL targets, one whitespace token at a time."""
+    found: set[str] = set()
+    for raw in _DEFANG_RE.sub(lambda m: ":" if m.group(0) == "[:]" else ".", text).split():
+        if len(raw) > _MAX_TARGET_TOKEN:
+            found.add(raw[:64].lower() + "...")
+            continue
+        if "." not in raw and ":" not in raw:
+            continue  # neither a domain, an IPv6 address nor a URL
+        token = raw.strip(_TOKEN_STRIP).rstrip(".").strip(_TOKEN_STRIP)
+        if not token:
+            continue
+        if _URL_TOKEN_RE.match(token):
+            found.add(_canonical_target(token))
+            continue
+        if token.count(":") >= 2:
+            try:
+                found.add(ipaddress.IPv6Address(token.strip("[]").split("%", 1)[0]).compressed)
+            except ValueError:
+                pass
+            continue
+        m = _DOMAIN_TOKEN_RE.match(token) if len(token) <= 253 else None
+        if m and m.group(1).lower() not in _FILE_EXTENSIONS:
+            found.add(token.lower())
+    return found
+
+
 def _action_targets(text: str) -> set[str]:
     targets = {t.lower() for t in _EMAIL_RE.findall(text)}
     targets |= {o for o in _extract_candidate_observables(text) if not _EXECUTABLE_RE.fullmatch(o)}
     for token in _ID_TOKEN_RE.findall(text):
         if any(c.isdigit() for c in token) and not _NOT_A_TARGET_RE.match(token):
             targets.add(token.lower())
+    targets |= _syntax_targets(text)
+    low = text.lower()
+    if not any(k in low for k in _ACCOUNT_KEYWORDS):
+        return targets
+    for account in _ACCOUNT_TARGET_RE.findall(text):
+        # DOMAIN\user: the account part is compared (normalised evidence keeps the user name without the NetBIOS domain).
+        a = account.rstrip(".").lower().rsplit("\\", 1)[-1]
+        if a and a not in _ACCOUNT_STOPWORDS:
+            targets.add(a)
     return targets
 
 
@@ -277,6 +416,7 @@ def _structured_context_values(context: InvestigationContext) -> set[str]:
         if isinstance(raw, str) and raw.strip():
             v = raw.strip().lower()
             values.add(v)
+            values.add(_canonical_target(v))  # AS-13: same canonical form as the action targets
             values.update(p for p in re.split(r"[\\/]", v) if p)
 
     for ent in context.entities:
@@ -1062,6 +1202,40 @@ class InvestigationOutputValidator:
                 remediated_explanations.append(clean_exp)
             else:
                 remediated_explanations.append(exp)
+
+        # 6A. Free-text narrative check (security audit 2026-12-07, AS-14 / D-02). The summary, alternative explanations and data-gap
+        # notes are model text the analyst reads first. Text addressed to an AI model (the evidence markers, folded the same way) or an
+        # identifier that is not a structured value of this context (the action-target rules; hashes seen in the evidence also count)
+        # is not rewritten: the field is kept and visibly annotated, and a violation is recorded. The verdict is never touched.
+        narrative_allowed = structured_values | {
+            o for obs in event_observables.values() for o in obs if _HASH_RE.fullmatch(o)
+        }
+
+        def _flag_narrative(text: str, field: str) -> str:
+            issues: list[str] = []
+            if instruction_marker_names(text):
+                issues.append("text addressed to an AI model")
+            unknown = _action_targets(text) - narrative_allowed
+            if unknown:
+                issues.append(f"{len(unknown)} identifier(s) absent from the structured evidence values")
+            if not issues or _NARRATIVE_TAG in text:
+                return text
+            violations.append(
+                GuardrailViolation(
+                    rule_id="SEC-GR-NARRATIVE-UNVERIFIED",
+                    severity=ViolationSeverity.HIGH,
+                    target_field=field,
+                    description=f"Model free text contains {' and '.join(issues)}",
+                    remediation_applied="Text kept and annotated as unverified model narrative; verdict unchanged",
+                )
+            )
+            return (text.strip() + f" {_NARRATIVE_TAG}{'; '.join(issues)}; not evidence, review the telemetry directly]").strip()
+
+        summary = _flag_narrative(summary, "investigation_summary")
+        remediated_explanations = [
+            _flag_narrative(exp, f"alternative_explanations[{i}]") for i, exp in enumerate(remediated_explanations)
+        ]
+        remediated_flags = [_flag_narrative(f, f"uncertainty_and_data_gaps[{i}]") for i, f in enumerate(remediated_flags)]
 
         if context.budget_metrics.context_truncated:
             if not any("TRUNCAT" in f for f in remediated_flags):
