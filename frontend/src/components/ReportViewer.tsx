@@ -25,9 +25,13 @@ import {
 } from '../types';
 import { handleTabListKeyDown, tabButtonId, tabPanelId } from './tabs';
 import { CheckIcon } from './Icons';
+import { api } from '../services/api';
+import { exportDraftReport, ReportExportFormat, ReportExportView } from '../utils/reportExport';
 
 interface ReportViewerProps {
   bundle: InvestigationReportBundle;
+  /** Needed for downloads: they go through the audited server export, which stamps an UNAPPROVED DRAFT. */
+  caseId?: string;
   caseNumber?: string;
   caseTitle?: string;
   initialTab?: ReportTab;
@@ -41,11 +45,27 @@ const TAB_PREFIX = 'rv';
 
 // Backend claim confidence is reported by the language model and can only be lowered by guardrail caps.
 // It is not derived from evidence strength or corroboration.
+// Server export re-synthesizes the case (without the filters used on screen), stamps it and records an audit row.
+const DRAFT_EXPORT_NOTE =
+  'Server export: re-synthesized for this case, stamped UNAPPROVED DRAFT and recorded in the case audit log. Filters used on screen are not applied. The approved release is the multi-source export.';
+
 const MODEL_CONFIDENCE_NOTE =
   'Reported by the language model and only capped by guardrails. It is not a measure of evidence strength or corroboration.';
 
+// Every entry of technical_report.mitre_attack_mappings is built by the synthesizer from the model's
+// mitre_attack_hypotheses only (security audit AS-12 / C-04). Deterministic rule mappings are not part of this bundle.
+const AI_ATTACK_HYPOTHESIS_NOTE =
+  'Proposed by the language model and checked only for format and cited events. These are hypotheses for analyst review, not deterministic, evidence-backed ATT&CK rule mappings.';
+
+// Current reports carry `tactics` (list); older stored bundles may carry a single `tactic` string.
+const formatTactics = (mapping: Record<string, any>): string => {
+  if (Array.isArray(mapping.tactics)) return mapping.tactics.filter((t: unknown) => typeof t === 'string' && t).join(', ');
+  return typeof mapping.tactic === 'string' ? mapping.tactic : '';
+};
+
 export const ReportViewer: React.FC<ReportViewerProps> = ({
   bundle,
+  caseId,
   caseNumber,
   caseTitle,
   initialTab,
@@ -53,6 +73,9 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ReportTab>(initialTab || 'executive');
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const canExport = Boolean(caseId) && !exportBusy;
 
   const {
     executive_brief,
@@ -83,6 +106,14 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleServerExport = async (format: ReportExportFormat, view: ReportExportView) => {
+    if (!caseId || exportBusy) return;
+    setExportBusy(true);
+    setExportError(null);
+    setExportError(await exportDraftReport((id, params) => api.exportCaseReport(id, params), caseId, format, view, handleDownload));
+    setExportBusy(false);
   };
 
   const handleCopyMarkdown = async (text: string, sectionKey: string) => {
@@ -184,29 +215,23 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
           <div className="export-dropdown-group">
             <button
               className="btn btn-secondary"
-              onClick={() =>
-                handleDownload(
-                  `aisop-report-bundle-${bundle.investigation_id}.json`,
-                  JSON.stringify(bundle, null, 2),
-                  'application/json'
-                )
-              }
-              title="Export complete structured JSON bundle"
+              disabled={!canExport}
+              onClick={() => handleServerExport('json', 'bundle')}
+              title={`Export complete structured JSON bundle. ${DRAFT_EXPORT_NOTE}`}
             >
               Export JSON
             </button>
 
             <button
               className="btn btn-primary"
-              onClick={() => {
-                const combined = `# ${executive_brief.title}\n\n## EXECUTIVE BRIEF\n\n${markdown_executive}\n\n---\n\n## TECHNICAL REPORT\n\n${markdown_technical}\n\n---\n\n## DETECTION ENGINEERING\n\n${markdown_detection}`;
-                handleDownload(`aisop-full-report-${bundle.investigation_id}.md`, combined, 'text/markdown');
-              }}
-              title="Export consolidated Markdown report"
+              disabled={!canExport}
+              onClick={() => handleServerExport('markdown', 'bundle')}
+              title={`Export consolidated Markdown report. ${DRAFT_EXPORT_NOTE}`}
             >
-              Export Markdown
+              {exportBusy ? 'Exporting...' : 'Export Markdown'}
             </button>
           </div>
+          {exportError && <div className="alert-box alert-error" role="alert">{exportError}</div>}
         </div>
       </div>
 
@@ -470,16 +495,24 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
 
           {/* MITRE ATT&CK */}
           <section className="report-section">
-            <h3 className="section-heading">MITRE ATT&CK Mappings</h3>
+            <h3 className="section-heading">ATT&CK Technique Hypotheses (AI-generated; not evidence-backed rule mappings)</h3>
+            {technical_report.mitre_attack_mappings.length > 0 && (
+              <p className="narrative-text">{AI_ATTACK_HYPOTHESIS_NOTE}</p>
+            )}
             {technical_report.mitre_attack_mappings.length > 0 ? (
               <div className="mitre-grid">
                 {technical_report.mitre_attack_mappings.map((mapping: Record<string, any>, idx: number) => (
                   <div key={idx} className="mitre-card">
                     <div className="mitre-header">
                       <span className="mitre-id mono">{mapping.technique_id || 'Technique ID not provided'}</span>
-                      <span className="mitre-tactic">{mapping.tactic || 'Tactic not provided'}</span>
+                      <span className="mitre-tactic">{formatTactics(mapping) || 'Tactic not provided'}</span>
                     </div>
                     <div className="mitre-name">{mapping.technique_name || 'Technique name not provided'}</div>
+                    {typeof mapping.confidence === 'number' && (
+                      <div className="mitre-evidence" title={MODEL_CONFIDENCE_NOTE}>
+                        Model-reported confidence: {(mapping.confidence * 100).toFixed(0)}%
+                      </div>
+                    )}
                     {mapping.supporting_evidence && (
                       <p className="mitre-evidence">{String(mapping.supporting_evidence)}</p>
                     )}
@@ -487,7 +520,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="empty-state-notice">No MITRE ATT&CK techniques explicitly mapped to this evidence.</div>
+              <div className="empty-state-notice">No ATT&CK technique hypotheses were proposed by the model.</div>
             )}
           </section>
 
@@ -664,13 +697,9 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
                 </button>
                 <button
                   className="btn btn-secondary"
-                  onClick={() =>
-                    handleDownload(
-                      `executive-brief-${bundle.investigation_id}.md`,
-                      markdown_executive,
-                      'text/markdown'
-                    )
-                  }
+                  disabled={!canExport}
+                  onClick={() => handleServerExport('markdown', 'executive')}
+                  title={DRAFT_EXPORT_NOTE}
                 >
                   Download .md
                 </button>
@@ -693,13 +722,9 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
                 </button>
                 <button
                   className="btn btn-secondary"
-                  onClick={() =>
-                    handleDownload(
-                      `technical-report-${bundle.investigation_id}.md`,
-                      markdown_technical,
-                      'text/markdown'
-                    )
-                  }
+                  disabled={!canExport}
+                  onClick={() => handleServerExport('markdown', 'technical')}
+                  title={DRAFT_EXPORT_NOTE}
                 >
                   Download .md
                 </button>
@@ -722,13 +747,9 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({
                 </button>
                 <button
                   className="btn btn-secondary"
-                  onClick={() =>
-                    handleDownload(
-                      `detection-report-${bundle.investigation_id}.md`,
-                      markdown_detection,
-                      'text/markdown'
-                    )
-                  }
+                  disabled={!canExport}
+                  onClick={() => handleServerExport('markdown', 'detection')}
+                  title={DRAFT_EXPORT_NOTE}
                 >
                   Download .md
                 </button>

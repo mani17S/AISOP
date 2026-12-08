@@ -288,6 +288,7 @@ export const Reports: React.FC<ReportsPageProps> = ({ initialCaseId }) => {
         {!synthesizing && reportBundle && (
           <ReportViewer
             bundle={reportBundle}
+            caseId={selectedCaseId}
             caseNumber={selectedCase?.case_number}
             caseTitle={selectedCase?.title}
             onRefresh={canSynthesizeReports() ? handleSynthesizeReport : undefined}
