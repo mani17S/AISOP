@@ -32,6 +32,7 @@ COLLECT = {
 NEXT_STEP = {
     "UNCORROBORATED_QUESTION": "Add a record from a different source that shares a specific artefact (file hash, domain, public IP address or file path) with the key event.",
     "SAME_VANTAGE_ONLY": "All the corroboration came from one source at one host. Add evidence from a second source type or a second host.",
+    "SAME_SUBMITTER_ONLY": "All the corroboration was submitted with one credential, or its submitter is not recorded. Add evidence sent by a second, independent source.",
     "REPEATED_OBSERVATION_ONLY": "The same observation was repeated. Add a different kind of observation, not more copies.",
     "WEAK_LINK_ONLY": "Records are related only by host, user or an internal address. Add evidence that shares a specific artefact.",
     "CONTRADICTORY_EVIDENCE": "Sources disagree. Find a record that shows which statement is correct before relying on either.",

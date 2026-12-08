@@ -43,7 +43,7 @@ import uuid
 
 from app.modules.evidence.independence import LINK_STRONG, LINK_SPECIFIC, LINK_WEAK, entity_link_strength
 from app.modules.evidence_domains.adapters import EvidenceFormatError, is_domain_record, parse_record
-from app.modules.evidence_domains.model import Observation, Predicate, TimeStatus
+from app.modules.evidence_domains.model import SUBMITTER_UNKNOWN, Observation, Predicate, TimeStatus
 from app.schemas.contradiction import (
     ContradictionCandidate,
     ContradictionKind,
@@ -81,6 +81,11 @@ Independence = Literal["independent", "same_source", "unknown"]
 
 # ── independence (D5) ───────────────────────────────────────────────────────
 def source_independence(a: Observation, b: Observation) -> Independence:
+    """
+    D5, used by the contradiction detector. Deliberately NOT narrowed by the submitter (ADR-028): there independence makes a conflict
+    MATERIAL, so treating more pairs as ``same_source`` or ``unknown`` would hide contradictions and could only RAISE a verdict. The
+    submitter-aware rule for corroboration is ``corroboration_independence``.
+    """
     if a.source_system == b.source_system:
         return "same_source"
     if a.upstream_id and b.upstream_id:
@@ -88,6 +93,24 @@ def source_independence(a: Observation, b: Observation) -> Independence:
     if a.upstream_id or b.upstream_id:
         return "unknown"
     return "independent"
+
+
+def corroboration_independence(a: Observation, b: Observation) -> Independence:
+    """
+    ADR-028, for CORROBORATION of stored records: the claimed ``source_system`` is a claim, the authenticated submitter an observed fact.
+    Two stored records are ``independent`` only if their submitters are known and differ AND D5 finds them independent; the same
+    submitter under two source names is ``same_source``; an unknown submitter gives ``unknown`` (never ``independent``). Observations
+    not read from storage (``submitter`` None on both sides) get the D5 answer unchanged. The gate applies the same rule to context
+    events (``SAME_SUBMITTER_ONLY``).
+    """
+    d5 = source_independence(a, b)
+    if d5 == "same_source" or (a.submitter is None and b.submitter is None):
+        return d5
+    if a.submitter is not None and a.submitter == b.submitter and a.submitter != SUBMITTER_UNKNOWN:
+        return "same_source"
+    if a.submitter is None or b.submitter is None or SUBMITTER_UNKNOWN in (a.submitter, b.submitter):
+        return "unknown"
+    return d5
 
 
 def sources_independent(a: Observation, b: Observation) -> bool:
@@ -303,20 +326,25 @@ def detect_contradictions(observations: Iterable[Observation]) -> tuple[Contradi
     return tuple(build() for _key, build in sorted(best.items())[:MAX_CANDIDATES])
 
 
-def observations_from_stored(rows: Iterable[tuple[uuid.UUID, Any, Optional[str]]]) -> list[Observation]:
+def observations_from_stored(rows: Iterable[tuple[Any, ...]]) -> list[Observation]:
     """
     Re-derive observations from PRESERVED raw payloads, for callers that start from stored rows (``case_service``). ``rows`` are
-    ``(normalized_event_id, raw_payload, stored_sha256)``; the normalized event id becomes the observation key so findings refer to the
-    same ids the context uses. Non-envelope or invalid payloads are skipped (they are not domain evidence); nothing is invented.
+    ``(normalized_event_id, raw_payload, stored_sha256)`` or, with ADR-028, ``(..., submitter_key)``; the normalized event id becomes the
+    observation key so findings refer to the same ids the context uses. Non-envelope or invalid payloads are skipped (they are not
+    domain evidence); nothing is invented. A 4-tuple with a missing submitter stores ``SUBMITTER_UNKNOWN``.
     """
     out: list[Observation] = []
-    for index, (key, payload, sha) in enumerate(rows):
+    for index, row in enumerate(rows):
+        key, payload, sha = row[0], row[1], row[2]
         if not isinstance(payload, dict) or not is_domain_record(payload) or not isinstance(sha, str) or len(sha) != 64:
             continue
         try:
-            out.append(parse_record(payload, key=key, record_index=index, raw_sha256=sha.lower(), integrity="digest_attested"))
+            obs = parse_record(payload, key=key, record_index=index, raw_sha256=sha.lower(), integrity="digest_attested")
         except EvidenceFormatError:
             continue
+        if len(row) > 3:
+            obs = obs.model_copy(update={"submitter": row[3] or SUBMITTER_UNKNOWN})
+        out.append(obs)
     return out
 
 
@@ -341,5 +369,5 @@ __all__ = [
     "CLOCK_SKEW_TOLERANCE_SECONDS", "HINT_IDENTITY", "HINT_ORDERING", "HINT_OUTCOME", "HINT_TEMPORAL", "HINT_TEXT",
     "IDENTITY_RELEVANCE_WINDOW_SECONDS", "MAX_CANDIDATES", "OUTCOME_CONFLICT_WINDOW_SECONDS",
     "attachment_precedes_delivery", "classify_materiality", "detect_contradictions", "observations_from_stored",
-    "source_independence", "sources_independent",
+    "corroboration_independence", "source_independence", "sources_independent",
 ]

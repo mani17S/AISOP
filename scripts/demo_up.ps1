@@ -56,6 +56,8 @@ $roleExists = docker exec $C psql -U aisop -d postgres -Atc "select 1 from pg_ro
 $roleVerb = if ($roleExists) { "ALTER ROLE aisop_app WITH LOGIN PASSWORD '$appPw' NOSUPERUSER NOCREATEDB NOCREATEROLE" } else { "CREATE ROLE aisop_app LOGIN PASSWORD '$appPw' NOSUPERUSER NOCREATEDB NOCREATEROLE" }
 docker exec $C psql -U aisop -d postgres -c $roleVerb | Out-Null
 docker exec $C psql -U aisop -d $Db -c "GRANT CONNECT ON DATABASE $Db TO aisop_app; GRANT USAGE ON SCHEMA public TO aisop_app; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO aisop_app; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO aisop_app;" | Out-Null
+# ADR-025 step 1: the runtime role may read and append evidence and audit rows, never change or remove them (re-applied after the broad grant above).
+docker exec $C psql -U aisop -d $Db -c "REVOKE UPDATE, DELETE, TRUNCATE ON raw_evidence, normalized_events, case_audit_events FROM aisop_app;" | Out-Null
 $env:DATABASE_URL = "postgresql+psycopg://aisop_app:$appPw@127.0.0.1:5433/$Db"   # everything below runs as the non-superuser
 
 $prov = & $py "$root\backend\scripts\provision_demo_identities.py" --yes --expires-in-hours 168 2>&1

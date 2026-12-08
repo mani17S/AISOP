@@ -102,11 +102,13 @@ from app.services.review_queue import awaiting_review
 from app.services.multisource_investigation_service import (
     CaseClosed,
     CaseNotFound,
+    CorrelationTooDense,
     EvidenceChanged,
     EvidenceTooLarge,
     ExportNotApproved,
     InvestigationMismatch,
     RuleNotValidated,
+    SelfApprovalRefused,
     MultiSourceError,
     MultiSourceInvestigationService,
     NoInvestigation,
@@ -484,11 +486,19 @@ _MULTISOURCE_HTTP = {
     InvestigationMismatch: (status.HTTP_409_CONFLICT, "The investigation or its evidence changed; reload it and review the current result."),
     ExportNotApproved: (status.HTTP_409_CONFLICT, "Export refused: the case lead has not approved the current result."),
     RuleNotValidated: (status.HTTP_409_CONFLICT, "Only a rule that passed every validation and test can be reviewed."),
+    # ADR-029: same refusal class as the evidence cap, with a message naming links and how to proceed.
+    CorrelationTooDense: (status.HTTP_413_CONTENT_TOO_LARGE, "The case evidence is too densely connected for one investigation "
+                          "(correlation link limit reached); nothing was truncated. Split the case by time range or host."),
+    # ADR-026: separation of duties for approval.
+    SelfApprovalRefused: (status.HTTP_409_CONFLICT, "You started this investigation run, so another case lead must approve it. "
+                          "A security administrator may self-approve only with a break-glass reason."),
 }
 
 
 def _multisource_http_error(exc: MultiSourceError) -> HTTPException:
     code, detail = _MULTISOURCE_HTTP.get(type(exc), (status.HTTP_500_INTERNAL_SERVER_ERROR, "Investigation could not be completed."))
+    if type(exc) is SelfApprovalRefused:  # ADR-026: a stable code the client tells apart from other conflicts
+        return CodedHTTPException(status_code=code, detail=detail, code="SELF_APPROVAL_REFUSED")
     return HTTPException(status_code=code, detail=detail)
 
 
@@ -574,6 +584,7 @@ async def review_multisource_investigation(
         return await MultiSourceInvestigationService().review(
             session=session, case_id=case_id, actor=analyst, decision=request.decision,
             evidence_fingerprint=request.evidence_fingerprint, investigation_id=request.investigation_id, note=request.note,
+            break_glass_reason=request.break_glass_reason,
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
@@ -650,6 +661,7 @@ async def review_detection_rule(
         return await MultiSourceInvestigationService().review_detection(
             session=session, case_id=case_id, actor=analyst, rule_sha256=request.rule_sha256, decision=request.decision, note=request.note,
             investigation_id=request.investigation_id, evidence_fingerprint=request.evidence_fingerprint,
+            break_glass_reason=request.break_glass_reason,
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)

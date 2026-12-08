@@ -56,7 +56,7 @@ def test_alembic_config_discovery(alembic_config: Config):
 
     heads = script_dir.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0006_api_key_sightings"
+    assert heads[0] == "0007_adr025_grants_adr028_submitter"
 
 
 def test_target_metadata_tables():
@@ -253,7 +253,7 @@ def test_migration_0005_metadata(alembic_config: Config):
 def test_migration_0006_metadata_and_table(alembic_config: Config, capsys: pytest.CaptureFixture):
     script_dir = ScriptDirectory.from_config(alembic_config)
     rev = script_dir.get_revision("0006_api_key_sightings")
-    assert rev is not None and rev.down_revision == "0005_security_events" and rev.nextrev == set()
+    assert rev is not None and rev.down_revision == "0005_security_events" and rev.nextrev == {"0007_adr025_grants_adr028_submitter"}
     command.upgrade(alembic_config, "head", sql=True)
     sql = capsys.readouterr().out
     assert "CREATE TABLE api_key_sightings" in sql and "uq_api_key_sightings_prefix_ip" in sql

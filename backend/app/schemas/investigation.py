@@ -123,6 +123,13 @@ class ContextEventItem(BaseModel):
         default=None, max_length=64, exclude=True,
         description="Digest of the typed source fields (contradiction check only; never serialised)",
     )
+    # ADR-028: who submitted the stored raw record (``id:<api client uuid>``, ``config:<label>`` or ``unknown``); None when the context
+    # was not built from stored evidence. Read only by the gate's independence check; excluded from serialisation, so it never reaches
+    # a prompt and no context hash changes.
+    submitter: Optional[str] = Field(
+        default=None, max_length=100, exclude=True,
+        description="ADR-028 submitter key (independence check only; never serialised)",
+    )
 
     @field_validator("timestamp_utc", mode="after")
     @classmethod

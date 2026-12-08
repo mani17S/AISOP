@@ -66,11 +66,22 @@ WEAK_WINDOW_SECONDS = 1800.0
 SPECIFIC_WINDOW_SECONDS = 86400.0
 CONTRADICTION_WINDOW_SECONDS = 2.0
 _RANK = {LINK_WEAK: 0, LINK_SPECIFIC: 1, LINK_STRONG: 2}
+#: ADR-029 option 1: the most pairwise links one correlation may build. Measured (ingest review, shared host/user/IP inside the
+#: window): 250 events 31,125 links 0.37 s; 500 events 124,750 links 2.2 s; 1,000 events 499,500 links 9.4 s, so the in-app
+#: worst case at the 1,000-item evidence cap is about 0.5 M links. Above this budget the run is REFUSED (never truncated): partial
+#: correlation feeding a verdict would amount to silently dropping evidence. No output change for any run that completes.
+MAX_LINKS_PER_RUN = 250_000
 _ONE_MICROSECOND = timedelta(microseconds=1)
 
 
 def stage_of(category: str) -> str:
     return CATEGORY_TO_STAGE.get(category, "")
+
+
+class LinkBudgetExceeded(Exception):
+    """ADR-029: correlation stopped before building more than ``MAX_LINKS_PER_RUN`` links. No partial result exists."""
+
+    reason = "CORRELATION_LINK_BUDGET_EXCEEDED"
 
 
 def _sev(s: str) -> int:
@@ -147,8 +158,10 @@ def correlate(
     events: list[CorrelationEvent],
     weak_window_seconds: float = WEAK_WINDOW_SECONDS,
     specific_window_seconds: float = SPECIFIC_WINDOW_SECONDS,
+    max_links: Optional[int] = None,
 ) -> CorrelationResult:
-    """Cluster, link, group into incidents. Deterministic for a given event list."""
+    """Cluster, link, group into incidents. Deterministic for a given event list.
+    Raises ``LinkBudgetExceeded`` (ADR-029) as soon as more than ``max_links`` (default ``MAX_LINKS_PER_RUN``) links would exist."""
     if not events:
         return CorrelationResult(events=[], clusters=[], links=[], incidents=[], contradictions=[])
 
@@ -167,6 +180,7 @@ def correlate(
     epoch = clusters[0].first_seen
     micros = [(c.first_seen - epoch) // _ONE_MICROSECOND for c in clusters]
     max_limit = max(weak_window_seconds, specific_window_seconds)
+    budget = MAX_LINKS_PER_RUN if max_links is None else max_links
     for i in range(n):
         ents_i = c_ents[i]
         for j in range(i + 1, n):
@@ -186,6 +200,8 @@ def correlate(
             limit = weak_window_seconds if best == LINK_WEAK else specific_window_seconds
             if dt > limit:
                 continue
+            if len(links) >= budget:  # checked before the link is built: memory stops growing at the budget
+                raise LinkBudgetExceeded(f"{LinkBudgetExceeded.reason}: more than {budget} correlation links")
             links.append(Link(cluster_a=i, cluster_b=j, strength=best, shared_entities=tuple(sorted(shared))))
 
     # ── core components: STRONG and SPECIFIC links only ──────────────────────
@@ -307,6 +323,8 @@ def first_event_of_max_severity(events: list[CorrelationEvent], core_keys: Optio
 
 __all__ = [
     "CATEGORY_TO_STAGE",
+    "MAX_LINKS_PER_RUN",
+    "LinkBudgetExceeded",
     "STAGE_ORDER",
     "build_clusters",
     "correlate",

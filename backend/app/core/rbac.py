@@ -176,6 +176,10 @@ class AuthenticatedAnalyst(BaseModel):
         default=True,
         description="Whether the analyst account is currently active",
     )
+    api_client_row_id: uuid.UUID | None = Field(
+        default=None,
+        description="ADR-028: analyst_api_clients.id of the key used for this request (submitter of evidence it stores)",
+    )
 
 
 class AuthenticatedCaseContext(BaseModel):

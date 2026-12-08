@@ -64,12 +64,12 @@ def _noop() -> bool:
     return True
 
 
-def _compute(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str) -> dict[str, Any]:
+def _compute(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str, submitters: Optional[list[Any]] = None) -> dict[str, Any]:
     """Exactly what the in-process path does for a deterministic run: ``analyze`` then ``build_payload`` (no assets, no indicators, no model)."""
     from app.modules.correlation.workflow import analyze
     from app.services.multisource_investigation_service import MultiSourceInvestigationService
 
-    result = analyze(records, None, digests, keys, None)
+    result = analyze(records, None, digests, keys, None, submitters)
     return MultiSourceInvestigationService().build_payload(result, fingerprint, False)
 
 
@@ -78,10 +78,10 @@ def _envelope(exc: BaseException) -> tuple[str, str, str]:
     return ("err", type(exc).__name__, str(exc)[:_MAX_MESSAGE_CHARS])
 
 
-def worker_job(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str) -> tuple[Any, ...]:
+def worker_job(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str, submitters: Optional[list[Any]] = None) -> tuple[Any, ...]:
     """Top-level (picklable under spawn). Returns ``("ok", payload)`` or an error envelope; an exception never crosses the pool boundary."""
     try:
-        return ("ok", _compute(records, digests, keys, fingerprint))
+        return ("ok", _compute(records, digests, keys, fingerprint, submitters))
     except Exception as exc:  # noqa: BLE001 - converted to an envelope so an unpicklable exception cannot break the pool
         return _envelope(exc)
 
@@ -89,6 +89,9 @@ def worker_job(records: list[Any], digests: list[Any], keys: list[Any], fingerpr
 def _raise_from_envelope(envelope: tuple[Any, ...]) -> None:
     """Re-raise a worker failure in the parent: the same type when it is a plain builtin exception, otherwise ``AnalysisWorkerError``."""
     _tag, name, message = envelope
+    if name == "LinkBudgetExceeded":  # ADR-029: a deliberate refusal, recreated so the caller refuses exactly as in-process
+        from app.modules.correlation.correlator import LinkBudgetExceeded
+        raise LinkBudgetExceeded(message)
     cls = getattr(builtins, name, None)
     error: Exception = AnalysisWorkerError(f"{name}: {message}")
     if isinstance(cls, type) and issubclass(cls, Exception):
@@ -166,16 +169,16 @@ def _discard(pool: ProcessPoolExecutor) -> None:
         pass
 
 
-async def run_deterministic(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str) -> dict[str, Any]:
+async def run_deterministic(records: list[Any], digests: list[Any], keys: list[Any], fingerprint: str, submitters: Optional[list[Any]] = None) -> dict[str, Any]:
     """Run the deterministic investigation in a worker process and return the JSON-safe payload (same value as the in-process path)."""
     loop = asyncio.get_running_loop()
     async with _get_gate():
         if time.monotonic() < _unavailable_until:   # cool-down: no pool is created or touched, nothing is logged per request
-            return await asyncio.to_thread(_compute, records, digests, keys, fingerprint)
+            return await asyncio.to_thread(_compute, records, digests, keys, fingerprint, submitters)
         pool: Optional[ProcessPoolExecutor] = None
         try:
             pool = _get_pool()
-            submitted = loop.run_in_executor(pool, worker_job, records, digests, keys, fingerprint)
+            submitted = loop.run_in_executor(pool, worker_job, records, digests, keys, fingerprint, submitters)
             try:
                 outcome = await asyncio.wait_for(submitted, _setting("ANALYSIS_WORKER_TIMEOUT_SECONDS", _DEFAULT_TIMEOUT_SECONDS))
             except asyncio.TimeoutError:   # only the wait can raise it here; inside this inner try it is not mistaken for an OSError
@@ -190,7 +193,7 @@ async def run_deterministic(records: list[Any], digests: list[Any], keys: list[A
             _start_cooldown()
             svc_logger.warning("Analysis worker pool unavailable; running this investigation in the server process",
                                error_type=type(exc).__name__)
-            return await asyncio.to_thread(_compute, records, digests, keys, fingerprint)
+            return await asyncio.to_thread(_compute, records, digests, keys, fingerprint, submitters)
     if outcome[0] == "ok":
         return outcome[1]
     _raise_from_envelope(outcome)

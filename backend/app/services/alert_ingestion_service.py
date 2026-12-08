@@ -23,7 +23,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 from app.core.errors import safe_exception_text
 from app.core.logging import redact_sensitive_data
@@ -56,6 +56,10 @@ def _safe_sample(data: Any, max_len: int = 100) -> str:
         return "<unserializable payload>"
 
 
+#: ADR-028 ``raw_evidence.submission_path`` for records stored by this service.
+SUBMISSION_PATH = "alert_ingest"
+
+
 @dataclass
 class _BatchState:
     """Mutable per-batch accounting shared by the per-alert path and the chunked fast path."""
@@ -70,6 +74,8 @@ class _BatchState:
     total_normalized: int = 0
     total_entities: int = 0
     total_skipped_duplicates: int = 0
+    #: ADR-028: (submitted_by_client_id, submitted_by_label) of the authenticated submitter; (None, None) = unknown.
+    submitter: tuple[Optional[uuid.UUID], Optional[str]] = (None, None)
 
     def note_existing(self, ev_id: uuid.UUID) -> None:
         """Record a referenced existing evidence id once, in first-seen order (set for the test, list for the response)."""
@@ -142,6 +148,7 @@ class AlertIngestionService:
         self,
         session: Any,
         request: AlertIngestRequest,
+        submitter: tuple[Optional[uuid.UUID], Optional[str]] = (None, None),
     ) -> AlertIngestResponse:
         """
         Process and atomically persist a batch of raw vendor alerts.
@@ -215,7 +222,7 @@ class AlertIngestionService:
                 existing_map[row[0]] = row[1]
 
         # 4. Classify and process items
-        st = _BatchState(hashes=hashes, existing_map=existing_map, errors=errors)
+        st = _BatchState(hashes=hashes, existing_map=existing_map, errors=errors, submitter=submitter)
         total = len(request.alerts)
         if self.chunked:
             for start in range(0, total, self.FAST_CHUNK_SIZE):
@@ -338,6 +345,9 @@ class AlertIngestionService:
                 db_raw = RawEvidence(
                     source_type=request.source_type,
                     source_identifier=request.source_identifier,
+                    submitted_by_client_id=st.submitter[0],
+                    submitted_by_label=st.submitter[1],
+                    submission_path=SUBMISSION_PATH,
                     sha256_hash=h,
                     raw_payload=raw_alert,
                 )
@@ -495,6 +505,9 @@ class AlertIngestionService:
                         RawEvidence(
                             source_type=request.source_type,
                             source_identifier=request.source_identifier,
+                            submitted_by_client_id=st.submitter[0],
+                            submitted_by_label=st.submitter[1],
+                            submission_path=SUBMISSION_PATH,
                             sha256_hash=p.sha256_hash,
                             raw_payload=p.raw_alert,
                         )

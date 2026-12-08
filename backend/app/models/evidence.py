@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.db.base import Base, UUIDPrimaryKeyMixin
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
@@ -33,11 +33,25 @@ class RawEvidence(Base, UUIDPrimaryKeyMixin):
         String(64), nullable=False, unique=True, index=True
     )
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    # ADR-025 (b): the database sets the ingestion time. On PostgreSQL a BEFORE INSERT trigger (migration 0007) overwrites any value the
+    # application sends with the server clock; the Python default only serves SQLite tests and the in-memory object before a refresh.
     ingested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
     )
+    # ADR-028: who SUBMITTED the record (an observed fact about the submission), as opposed to ``source_identifier`` (a claim made by the
+    # payload). Metadata about the submission, never part of ``sha256_hash`` or the evidence fingerprint. NULL = unknown (records stored
+    # before ADR-028, or ingestion with authentication disabled); never back-filled or guessed.
+    submitted_by_client_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("analyst_api_clients.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    submitted_by_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    submission_path: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # Relationships
     normalized_events: Mapped[list[NormalizedEventModel]] = relationship(

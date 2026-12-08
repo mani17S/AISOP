@@ -285,3 +285,14 @@ describe('runWithDeadline', () => {
     assert.deepStrictEqual(out, { kind: 'done', value: 'ok' });
   });
 });
+
+describe('fixed messages for stable refusal codes', () => {
+  it('ADR-026 self-approval refusal shows the fixed client text, not the server text', () => {
+    const err = apiErrorFromResponse(409, { detail: 'server words', error: { code: 'SELF_APPROVAL_REFUSED', message: 'server words', request_id: 'req-12345678' } }, null);
+    assert.strictEqual(err.status, 409);
+    assert.strictEqual(err.code, 'SELF_APPROVAL_REFUSED');
+    assert.ok(err.message.startsWith('You started this investigation run, so another case lead must approve it.'));
+    assert.ok(!err.message.includes('server words'));
+    assert.ok(err.message.endsWith('(Reference: req-12345678)'));
+  });
+});

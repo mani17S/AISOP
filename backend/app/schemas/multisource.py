@@ -29,6 +29,7 @@ class MultiSourceReviewRequest(BaseModel):
     evidence_fingerprint: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$", description="The evidence_fingerprint shown with the investigation under review.")
     investigation_id: uuid.UUID = Field(description="The investigation_id shown with the investigation under review.")
     note: Optional[str] = Field(default=None, max_length=500, description="Optional reviewer note (untrusted text; always shown escaped).")
+    break_glass_reason: Optional[str] = Field(default=None, max_length=500, description="ADR-026: required only when a security admin approves a run they started themselves (untrusted text; stored and shown escaped).")
 
 
 class MultiSourceInvestigationRequest(BaseModel):
@@ -77,3 +78,4 @@ class DetectionReviewRequest(BaseModel):
     evidence_fingerprint: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$", description="The evidence_fingerprint shown with the candidates.")
     decision: Literal["approved", "rejected"]
     note: Optional[str] = Field(default=None, max_length=1000, description="Optional reviewer note (untrusted text; always shown escaped).")
+    break_glass_reason: Optional[str] = Field(default=None, max_length=500, description="ADR-026: required only when a security admin approves a rule from a run they started themselves (untrusted text; stored and shown escaped).")

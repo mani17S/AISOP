@@ -7,7 +7,7 @@ import pytest
 from app.modules.evidence_domains import scenarios as S
 from app.services.detection_review import approved_bytes, clean_note, review_state
 from tests.unit.test_case_synthesis_api import app_instance, auth_settings, seed_analyst_with_token  # noqa: F401
-from tests.unit.test_multisource_api import Keep, anyio_backend, bearer, setup  # noqa: F401
+from tests.unit.test_multisource_api import Keep, add_member, anyio_backend, bearer, setup  # noqa: F401
 
 
 def _review(decision, text="title: x\n", inv="i1", fp="f1", **extra):
@@ -41,11 +41,12 @@ def test_notes_are_bounded_and_stripped_of_control_characters():
 @pytest.mark.anyio
 async def test_lead_approves_then_exports_exact_bytes_and_evidence_change_voids_it(db_session, app_instance):
     client, lead_token, lead, case = await setup(db_session, app_instance, [], prefix="dreview")
+    runner, _ = await add_member(db_session, case, "dreviewrun")  # ADR-026: the lead approves a run someone else started
     base = f"/api/v1/cases/{case.id}"
     records = S.scenario_c_email_forensic()
     async with Keep(client):
         assert (await client.post(f"{base}/evidence/domain", headers=bearer(lead_token), json={"records": records[:5]})).status_code == 201
-        assert (await client.post(f"{base}/investigations/multisource", headers=bearer(lead_token), json={})).status_code == 201
+        assert (await client.post(f"{base}/investigations/multisource", headers=bearer(runner), json={})).status_code == 201
         cands = (await client.get(f"{base}/detections/candidates", headers=bearer(lead_token))).json()["candidates"]
         rule = next(c for c in cands if c["technique_id"] == "T1547.001")
         assert rule["review"]["state"] == "not_reviewed"

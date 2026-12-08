@@ -8,6 +8,7 @@ in accordance with AISOP-POL-LOCAL-FIRST-ZERO-BILLING-001, OWASP A07, and API2:2
 from __future__ import annotations
 
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
@@ -78,6 +79,30 @@ class AuthenticatedClient(BaseModel):
         default=None,
         description="Resolved human analyst or principal identity from database",
     )
+    api_client_row_id: uuid.UUID | None = Field(
+        default=None,
+        description="ADR-028: analyst_api_clients.id of the database key that authenticated (None for configured keys and dev mode)",
+    )
+
+
+def submitter_of(client: AuthenticatedClient | None) -> tuple[uuid.UUID | None, str | None]:
+    """
+    ADR-028: (submitted_by_client_id, submitted_by_label) for evidence stored on behalf of ``client``. A database key gives its row id
+    and label; a configured key gives no id and ``config:<label>``; an unauthenticated request (authentication disabled) gives
+    (None, None) = unknown. Never invented: nothing is guessed from the payload.
+    """
+    if client is None or not client.authenticated:
+        return None, None
+    if client.api_client_row_id is not None:
+        return client.api_client_row_id, (client.client_id or "")[:100] or None
+    return None, f"config:{client.client_id}"[:100]
+
+
+def submitter_of_analyst(analyst: AuthenticatedAnalyst | None) -> tuple[uuid.UUID | None, str | None]:
+    """ADR-028: the same pair for paths that only receive the analyst (case domain import). No key row id = unknown (None, None)."""
+    if analyst is None or analyst.api_client_row_id is None:
+        return None, None
+    return analyst.api_client_row_id, (analyst.client_id or "")[:100] or None
 
 
 def parse_configured_keys(configured_keys: list[str]) -> list[tuple[str, str]]:
@@ -296,6 +321,7 @@ async def verify_api_key(
                         "expires_at": client_record.expires_at,
                         "hashed_secret": client_record.hashed_secret,
                         "client_name": client_record.client_name,
+                        "client_row_id": client_record.id,
                         "analyst_id": analyst_rec.id if analyst_rec else None,
                         "analyst_username": analyst_rec.username if analyst_rec else None,
                         "analyst_global_role": analyst_rec.global_role if analyst_rec else None,
@@ -384,6 +410,7 @@ async def verify_api_key(
             global_role=parsed_role,
             client_id=auth_data["client_name"],
             is_active=auth_data["analyst_is_active"],
+            api_client_row_id=auth_data.get("client_row_id"),
         )
 
         if throttle is not None and client_ip is not None:
@@ -401,6 +428,7 @@ async def verify_api_key(
             client_id=auth_data["client_name"],
             authenticated=True,
             analyst=analyst_identity,
+            api_client_row_id=auth_data.get("client_row_id"),
         )
 
     # 5. Non-canonical token handling (Legacy static keys)

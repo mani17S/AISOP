@@ -116,6 +116,8 @@ async def test_entity_linked_evidence_is_sufficient_and_the_prompt_is_unchanged(
     # Stage 5 (suff-v3): a second event of the SAME kind on the same host is a repeated observation, not corroboration;
     # the corroborating event is a different kind of observation (a network connection) sharing the domain.
     ev2.event_id, ev2.event_type = "3", "network_connection"
+    # ADR-028: stored evidence corroborates only across distinct known submitters; seeded rows otherwise have an unknown submitter.
+    raw1.submitted_by_label, raw2.submitted_by_label = "config:sensor-a", "config:sensor-b"
     for ev, raw in ((ev1, raw1), (ev2, raw2)):
         db_session.add(ExtractedEntityModel(
             id=uuid.uuid4(), event_id=ev.id, raw_evidence_id=raw.id,

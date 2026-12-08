@@ -30,6 +30,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -302,10 +303,14 @@ class CaseAuditEventModel(Base, UUIDPrimaryKeyMixin):
         nullable=False,
         default=dict,
     )
+    # ADR-025 (b): the database clock decides the row time. On PostgreSQL a BEFORE INSERT trigger (migration 0007) overwrites any value
+    # the application passes with ``clock_timestamp()``, so a writer cannot future-date a row to make it "latest". The Python default only
+    # serves SQLite tests and the in-memory object before a refresh.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
         index=True,
     )
 

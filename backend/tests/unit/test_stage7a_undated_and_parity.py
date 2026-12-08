@@ -218,7 +218,7 @@ async def test_parity_material_contradictions_project_identically(db_session, ap
     a = project_incident(inc)
     b = public(case_p)
     assert a["verdict"] == b["verdict"] == "limited"
-    assert a["rule_version"] == b["rule_version"] == "suff-v6"
+    assert a["rule_version"] == b["rule_version"] == "suff-v7"
     assert a["contradiction_codes"] == b["contradiction_codes"] == [code]
     assert case_p["_gaps"] and any(code in g for g in case_p["_gaps"])          # the coded disclosure reaches the analyst-facing output
 
@@ -280,6 +280,7 @@ async def test_clean_domain_evidence_verdict_is_equal_on_both_paths_after_stage_
     asserts the corrected behaviour instead of the old difference.
     """
     _i, inc, case_p, _ = await run_both(db_session, app_instance, S.scenario_a_identity_cloud(), "p-diff")
-    assert project_incident(inc)["verdict"] == "sufficient" == case_p["verdict"]
+    assert project_incident(inc)["verdict"] == "limited" == case_p["verdict"]  # ADR-028: one analyst imported every record (one submitter), so different source names are claims: capped at LIMITED
+    assert "SAME_SUBMITTER_ONLY" in case_p["_audit"]["sufficiency_reason_codes"]
     assert "UNCORROBORATED_QUESTION" not in case_p["_audit"]["sufficiency_reason_codes"]
     assert project_incident(inc)["contradiction_codes"] == [] == case_p["contradiction_codes"]

@@ -32,8 +32,10 @@ def review_state(reviews: list[dict[str, Any]], rule_sha256: str, investigation_
     if mine is None:
         return {"state": "not_reviewed", "decision": None, "reviewed_by": None, "reviewed_at": None, "note": None}
     current = mine.get("investigation_audit_id") == investigation_id and mine.get("evidence_fingerprint") == evidence_fingerprint
+    # ADR-026: who started the run the rule came from, and whether the approval was a recorded break-glass self-approval.
     return {"state": mine["decision"] if current else "stale", "decision": mine["decision"], "reviewed_by": mine.get("actor"),
-            "reviewed_at": mine.get("created_at"), "note": mine.get("note")}
+            "reviewed_at": mine.get("created_at"), "note": mine.get("note"), "run_by": mine.get("runner"),
+            "break_glass": bool(mine.get("break_glass")), "break_glass_reason": mine.get("break_glass_reason")}
 
 
 def approved_bytes(review: dict[str, Any]) -> Optional[str]:

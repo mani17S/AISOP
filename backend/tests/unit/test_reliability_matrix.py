@@ -38,7 +38,7 @@ from app.modules.correlation.demo_data import SCENARIOS, intrusion_chain
 from app.schemas.ai import LLMResponse, TokenUsage
 from tests.unit.test_case_synthesis_api import app_instance, auth_settings  # noqa: F401  (fixtures)
 from tests.unit.test_local_first_controls import Garbage, REQ, _provider, fast_sleep  # noqa: F401
-from tests.unit.test_multisource_api import MACHINE, START, Keep, ScriptedProvider, audit_rows, bearer, link_all_events, setup
+from tests.unit.test_multisource_api import MACHINE, START, Keep, ScriptedProvider, _source_of, audit_rows, bearer, link_all_events, setup
 
 INGEST = "/api/v1/alerts/ingest"
 SAMPLE = json.loads((Path(__file__).resolve().parents[3] / "datasets" / "samples" / "alerts" / "generic_siem_correlation_alert.json").read_text(encoding="utf-8"))
@@ -123,8 +123,11 @@ async def test_r01_single_alert_baseline(db_session, app_instance):
 async def test_r02_multiple_sequential_alerts_multi_source_without_cross_case_contamination(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, [], prefix="r02a")
     async with Keep(client):
+        sensors: dict[str, int] = {}
         for rec in intrusion_chain():                                           # four source types, one request per alert
-            r = await client.post(INGEST, json={"source_type": "auto", "source_identifier": "seq", "alerts": [rec]}, headers=MACHINE)
+            n = sensors.setdefault(_source_of(rec), len(sensors))               # ADR-028: one sensor key per source, as real sensors
+            r = await client.post(INGEST, json={"source_type": "auto", "source_identifier": "seq", "alerts": [rec]},
+                                  headers={"Authorization": f"Bearer sensor-key-{n}-adr028"})
             assert r.status_code == 200 and r.json()["total_normalized"] == 1 and r.json()["errors"] == [], r.text
         assert await row_counts(db_session) == (10, 10)
         await link_all_events(db_session, case, lead)

@@ -47,6 +47,7 @@ class CorrelationEvent(BaseModel):
     time_assumed_utc: bool = Field(default=False, description="Stage 7B/D5: the source gave no time zone and UTC was ASSUMED (not documented by the source), so the event time is unverified")
     upstream_id: str = Field(default="", description="ADR-013/D5: source-declared underlying collection id; copies sharing it are one evidence unit")
     evidence_type: str = Field(default="", description="Canonical evidence type for source-agnostic observations (ADR-011); empty for SIEM/Sysmon alerts")
+    submitter: Optional[str] = Field(default=None, description="ADR-028: submitter key of the STORED raw record (``id:<uuid>``, ``config:<label>`` or ``unknown``); None when not read from storage. Independence only, never an entity or link")
     raw_sha256: str = Field(min_length=64, max_length=64)
     entities: tuple[tuple[str, str], ...] = Field(default=(), description="(type, value) pairs used for linking")
     source_fields: tuple[tuple[str, str], ...] = Field(

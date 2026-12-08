@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from app.api.dependencies import get_threat_intel_engine
-from app.core.auth import AuthenticatedClient, verify_api_key
+from app.core.auth import AuthenticatedClient, submitter_of, verify_api_key
 from app.core.errors import CodedHTTPException, QUERY_PARAMETER_INVALID, ApiError, safe_exception_text
 from app.core.rbac import can_access_global_event_triage, can_ingest_telemetry
 from app.db.session import get_db_session
@@ -52,7 +52,7 @@ async def ingest_alerts(
     from app.services.alert_ingestion_service import AlertIngestionService
 
     service = AlertIngestionService()
-    return await service.ingest_batch(session, request)
+    return await service.ingest_batch(session, request, submitter=submitter_of(client))  # ADR-028
 
 
 @router.get(

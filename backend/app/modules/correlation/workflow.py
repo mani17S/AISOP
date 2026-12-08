@@ -205,6 +205,7 @@ def build_incident_context(
             source_identifier=e.host or f"sensor:{e.source_type}",
             summary=e.title or "event",
             record_identity=_record_identity(e),
+            submitter=e.submitter,  # ADR-028: stored evidence only; read by the gate's independence check, never serialised
             attributes={
                 k: v for k, v in {
                     "source_type": e.source_type, "source_event_id": e.source_event_id, "user": e.user, "src_ip": e.src_ip, "dst_ip": e.dst_ip,
@@ -327,12 +328,13 @@ def analyze(
     digests: Optional[list[Optional[str]]] = None,
     event_keys: Optional[list[Optional[uuid.UUID]]] = None,
     indicators: Optional[IndicatorProvider] = None,
+    submitters: Optional[list[Optional[str]]] = None,
 ) -> WorkflowResult:
-    """Deterministic workflow: no LLM, no network, no I/O. Fully usable on its own."""
+    """Deterministic workflow: no LLM, no network, no I/O. Fully usable on its own. ``submitters``: ADR-028, stored evidence only."""
     from app.modules.correlation.report import render_abstention_report, render_incident_report  # local: report uses these types
 
     ledger = Ledger()
-    norm = normalize_records(records, assets=assets, digests=digests, event_keys=event_keys)
+    norm = normalize_records(records, assets=assets, digests=digests, event_keys=event_keys, submitters=submitters)
     ledger.append("NORMALIZE", {
         "records_in": len(records),
         "events_normalized": len(norm.events),
@@ -491,13 +493,14 @@ async def run_workflow(
     max_llm_incidents: Optional[int] = None,
     indicators: Optional[IndicatorProvider] = None,
     attack_reference: AttackReferenceSource = None,
+    submitters: Optional[list[Optional[str]]] = None,
 ) -> WorkflowResult:
     """``analyze`` plus the optional gated LLM investigation and claim verification per incident."""
     from app.modules.correlation.report import render_incident_report
 
     # The analysis is CPU-bound and synchronous (a load probe measured the event loop blocked for about 3.5 s at 1,000 records). Run it in a
     # worker thread so health checks and other requests keep being served; the result is identical.
-    result = await asyncio.to_thread(analyze, records, assets, digests, event_keys, indicators)
+    result = await asyncio.to_thread(analyze, records, assets, digests, event_keys, indicators, submitters)
     if provider is None:
         return result
     ledger = Ledger()

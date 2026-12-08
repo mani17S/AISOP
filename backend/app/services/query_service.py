@@ -32,6 +32,7 @@ from app.modules.threatintel.models import (
     ThreatVerdict,
 )
 from app.modules.threatintel.validation import from_extracted_entity
+from app.services.case_scoped_evidence import exclude_case_scoped_entities, exclude_case_scoped_events
 from app.schemas.threatintel import InvestigationFindingState, ThreatIntelFindingItem
 
 from loguru import logger
@@ -117,7 +118,8 @@ class InvestigationQueryService:
             limit=limit,
         )
 
-        conditions: list[Any] = []
+        # ADR-027: case-imported evidence is case-scoped and never listed in the global event triage (any global role).
+        conditions: list[Any] = [exclude_case_scoped_events()]
         needs_raw_join = False
 
         if norm_start is not None:
@@ -482,7 +484,7 @@ class InvestigationQueryService:
             limit=limit,
         )
 
-        conditions: list[Any] = []
+        conditions: list[Any] = [exclude_case_scoped_entities()]  # ADR-027: never from case-imported evidence
         if entity_type is not None:
             conditions.append(ExtractedEntityModel.entity_type == entity_type)
         if entity_value is not None:

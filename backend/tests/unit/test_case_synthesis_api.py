@@ -341,6 +341,8 @@ def auth_settings() -> Settings:
         API_AUTH_ALLOW_LEGACY_KEYS=True,
         API_AUTH_KEYS=[
             "legacy-machine:legacy-machine-key-999",
+            # ADR-028: one sensor key per source for multi-source ingestion tests (tests.unit.test_multisource_api.ingest)
+            *[f"sensor-{i}:sensor-key-{i}-adr028" for i in range(16)],
         ],
     )
 

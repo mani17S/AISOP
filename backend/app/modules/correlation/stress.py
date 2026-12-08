@@ -70,15 +70,18 @@ def _change(before: Optional[str], after: Optional[str]) -> str:
     return "same" if rank[after] == rank[before] else "higher" if rank[after] > rank[before] else "lower"
 
 
-def stress_test(records: list[Any], digests: list[Optional[str]], event_keys: list[uuid.UUID]) -> dict[str, Any]:
-    full = analyze(records, digests=digests, event_keys=event_keys)
+def stress_test(
+    records: list[Any], digests: list[Optional[str]], event_keys: list[uuid.UUID], submitters: Optional[list[Optional[str]]] = None
+) -> dict[str, Any]:
+    full = analyze(records, digests=digests, event_keys=event_keys, submitters=submitters)
     baseline = _state(full)
     by_source = _origins(full)
 
     def run_without(removed: set[Any]) -> tuple[dict[str, Any], int]:
         kept = [i for i, key in enumerate(event_keys) if key not in removed]
         state = _state(analyze(
-            [records[i] for i in kept], digests=[digests[i] for i in kept], event_keys=[event_keys[i] for i in kept]
+            [records[i] for i in kept], digests=[digests[i] for i in kept], event_keys=[event_keys[i] for i in kept],
+            submitters=None if submitters is None else [submitters[i] for i in kept],
         ))
         return state, len(records) - len(kept)
 

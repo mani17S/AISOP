@@ -44,6 +44,10 @@ def _safe_sample(data: Any, max_len: int = 100) -> str:
         return "<unserializable payload>"
 
 
+#: ADR-028 ``raw_evidence.submission_path`` for records stored by this service.
+SUBMISSION_PATH = "sensor_ingest"
+
+
 class IngestionService:
     """Service handling evidence ingestion and normalization."""
 
@@ -62,6 +66,7 @@ class IngestionService:
         self,
         session: Any,
         request: IngestRequest,
+        submitter: tuple[uuid.UUID | None, str | None] = (None, None),
     ) -> IngestResponse:
         """
         Process and atomically persist a batch of raw telemetry events.
@@ -207,6 +212,10 @@ class IngestionService:
                     id=uuid.uuid4(),
                     source_type=request.source_type,
                     source_identifier=request.source_identifier,
+                    # ADR-028: the authenticated submitter (metadata, outside sha256_hash); (None, None) = unknown.
+                    submitted_by_client_id=submitter[0],
+                    submitted_by_label=submitter[1],
+                    submission_path=SUBMISSION_PATH,
                     sha256_hash=sha256_hash,
                     raw_payload=(
                         raw_event

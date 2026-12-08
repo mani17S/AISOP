@@ -31,7 +31,7 @@ async def test_when_both_attempts_lose_the_race_the_request_fails_safe_with_noth
     client, token, _lead, case = await setup(db_session, app_instance, [], prefix="lose2")
     calls = {"n": 0}
 
-    async def always_conflicts(session, record, digest, obs, now):
+    async def always_conflicts(session, record, digest, obs, now, actor=None):
         calls["n"] += 1
         raise IntegrityError("INSERT", {}, Exception("unique sha256_hash (detail that must not leak)"))
 
@@ -50,11 +50,11 @@ async def test_a_failure_in_the_middle_of_a_batch_rolls_back_the_records_stored_
     real = svc.DomainEvidenceService._create
     calls = {"n": 0}
 
-    async def fail_on_second(session, record, digest, obs, now):
+    async def fail_on_second(session, record, digest, obs, now, actor=None):
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError("storage failure detail that must not leak")
-        return await real(session, record, digest, obs, now)
+        return await real(session, record, digest, obs, now, actor)
 
     monkeypatch.setattr(svc.DomainEvidenceService, "_create", staticmethod(fail_on_second))
     async with Keep(client):

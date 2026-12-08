@@ -200,6 +200,7 @@ DOMAIN_CODES: frozenset[str] = frozenset(
         "CONTEXT_BUDGET_EXCEEDED",
         "REPORT_PARAMETER_INVALID",
         "EVIDENCE_PERSISTENCE_FAILED",
+        "SELF_APPROVAL_REFUSED",
     }
 )
 

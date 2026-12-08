@@ -142,13 +142,42 @@ class Observation(BaseModel):
         default="normalized",
         description="normalized (adapter extracted entities) | partial (valid, but nothing linkable extracted) | unclassified (type not recognised)",
     )
+    submitter: Optional[str] = Field(
+        default=None,
+        description="ADR-028: who submitted the STORED raw record (``submitter_key``): ``id:<api client uuid>``, ``config:<label>`` or "
+                    "``unknown`` (stored before ADR-028 or without authentication). None = not from storage (in-request analysis). Used "
+                    "only to decide evidence independence; the payload's ``source_system`` stays a claim.",
+    )
 
     @property
     def dated(self) -> bool:
         return self.event_time is not None
 
 
+#: ADR-028: the submitter of a stored record is not known (stored before ADR-028, or ingested with authentication disabled). A marker,
+#: never an identity: an unknown submitter can never make two records independent.
+SUBMITTER_UNKNOWN = "unknown"
+
+
+def submitter_key(client_id: Any, label: Optional[str]) -> str:
+    """
+    ADR-028: the independence key of a stored record's submitter, from ``raw_evidence.submitted_by_client_id`` / ``submitted_by_label``.
+    A database key is identified by its row id (labels are not unique); a configured key by its ``config:<label>``; anything else is
+    ``SUBMITTER_UNKNOWN``.
+    """
+    if client_id is not None and str(client_id).strip():
+        return f"id:{str(client_id).strip().lower()}"
+    if isinstance(label, str) and label.startswith("config:") and len(label) > len("config:"):
+        return label
+    return SUBMITTER_UNKNOWN
+
+
+def stored_submitter(raw: Any) -> str:
+    """``submitter_key`` of a stored ``RawEvidence`` row (or None: a missing raw record has an unknown submitter)."""
+    return submitter_key(getattr(raw, "submitted_by_client_id", None), getattr(raw, "submitted_by_label", None))
+
+
 __all__ = [
-    "stored_event_time_unknown",
+    "stored_event_time_unknown", "stored_submitter", "SUBMITTER_UNKNOWN", "submitter_key",
     "ENVELOPE_SCHEMA", "MODEL_VERSION", "EvidenceFamily", "Observation", "Predicate", "RelationSeed", "TimeStatus", "TrustClass",
 ]

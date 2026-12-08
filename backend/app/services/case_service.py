@@ -108,9 +108,11 @@ from app.modules.ai.llm.exceptions import (
 )
 from app.modules.ai.guardrails.gated_generation import GatedGenerator
 from app.services.attack_reference_service import resolve_attack_reference
+from app.services.case_scoped_evidence import refused_case_scoped
 from app.modules.ai.guardrails.sufficiency_gate import apply_sufficiency_disclosure, evaluate_sufficiency
 from app.modules.evidence_domains.model import stored_event_time_unknown
 from app.modules.evidence_domains.contradictions import detect_contradictions, observations_from_stored
+from app.modules.evidence_domains.model import stored_submitter
 from app.modules.correlation.mitre import map_techniques
 from app.modules.correlation.mitre_endpoint import map_endpoint_techniques
 from app.modules.correlation.models import MitreMapping
@@ -227,12 +229,12 @@ def _context_entities(ev: Any, observation: Any) -> list[ExtractedEntityItem]:
     ]
 
 
-def _rule_matches(stored_records: list[tuple[uuid.UUID, Any, str | None]]) -> list[MitreMapping]:
-    """Deterministic ATT&CK rule matches over (event id, raw payload, stored SHA-256), using the multi-source path's rule tables."""
+def _rule_matches(stored_records: list[tuple[Any, ...]]) -> list[MitreMapping]:
+    """Deterministic ATT&CK rule matches over (event id, raw payload, stored SHA-256[, submitter]), using the multi-source path's rule tables."""
     normalized = normalize_records(
-        [payload if isinstance(payload, dict) else None for _key, payload, _sha in stored_records],
-        digests=[sha for _key, _payload, sha in stored_records],
-        event_keys=[key for key, _payload, _sha in stored_records],
+        [r[1] if isinstance(r[1], dict) else None for r in stored_records],
+        digests=[r[2] for r in stored_records],
+        event_keys=[r[0] for r in stored_records],
     )
     return (map_techniques(normalized.events) + map_endpoint_techniques(normalized.events)
             + map_domain_techniques(normalized.observations))
@@ -388,6 +390,9 @@ class CaseService:
             ev_res = await session.execute(ev_stmt)
             evidence_records = list(ev_res.scalars().all())
 
+            # ADR-027: a case-imported record the creator holds no case role for is answered exactly like an unknown id.
+            refused = await refused_case_scoped(session, creator.analyst_id, evidence_records, None)
+            evidence_records = [e for e in evidence_records if e.id not in refused]
             found_ids = {e.id for e in evidence_records}
             missing_ids = set(request.initial_evidence_ids) - found_ids
             if missing_ids:
@@ -1083,6 +1088,10 @@ class CaseService:
         )
         ev_res = await session.execute(ev_stmt)
         event = ev_res.scalars().first()
+        # ADR-027: case-imported evidence is linkable only by an analyst on a case that already links it; otherwise the answer
+        # is byte-identical to an unknown id (anti-enumeration), and the refusal is logged with a fixed reason code.
+        if event is not None and await refused_case_scoped(session, actor.analyst_id, [event], case_id):
+            event = None
         if event is None:
             raise CodedHTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -1409,7 +1418,8 @@ class CaseService:
             # payloads of this case's evidence only (the rows above were selected through case_evidence for this case). Findings are facts;
             # the single gate below decides the verdict. Nothing here changes authorization, case scoping or the evidence snapshot.
             stored_records = [
-                (ev.id, ev.raw_evidence.raw_payload, ev.raw_evidence.sha256_hash) for ev, _link in orm_rows if ev.raw_evidence is not None
+                (ev.id, ev.raw_evidence.raw_payload, ev.raw_evidence.sha256_hash, stored_submitter(ev.raw_evidence))  # ADR-028
+                for ev, _link in orm_rows if ev.raw_evidence is not None
             ]
             # CPU-bound work runs in a thread so that other requests are still served meanwhile.
             domain_observations = await asyncio.to_thread(observations_from_stored, stored_records)
@@ -1508,6 +1518,7 @@ class CaseService:
                     # storage metadata (adapter, schema, model version, ...) is provenance kept in the record, not analytical evidence; only
                     # the source-stated facts and the time/trust semantics the analyst must see are put in the bounded prompt context.
                     attributes=_context_attributes(ev, ev.id in observation_by_event),
+                    submitter=stored_submitter(ev.raw_evidence),  # ADR-028: independence only; never serialised or prompted
                 )
                 context_events.append(c_ev)
 

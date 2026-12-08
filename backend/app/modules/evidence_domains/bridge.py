@@ -76,6 +76,7 @@ def observation_to_event(o: Observation) -> CorrelationEvent:
         source_event_id=o.evidence_type[:64],
         evidence_type=o.evidence_type,
         upstream_id=o.upstream_id or "",
+        submitter=o.submitter,
         raw_sha256=o.raw_sha256,
         entities=tuple(sorted(o.entities)),
     )

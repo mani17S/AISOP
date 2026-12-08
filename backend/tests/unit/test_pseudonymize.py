@@ -38,17 +38,18 @@ import pytest  # noqa: E402
 
 from app.modules.evidence_domains import scenarios as S  # noqa: E402
 from tests.unit.test_case_synthesis_api import app_instance, auth_settings  # noqa: E402,F401
-from tests.unit.test_multisource_api import Keep, anyio_backend, bearer, setup  # noqa: E402,F401
+from tests.unit.test_multisource_api import Keep, add_member, anyio_backend, bearer, setup  # noqa: E402,F401
 
 
 @pytest.mark.anyio
 async def test_the_approved_report_can_be_released_as_a_privacy_safe_copy(db_session, app_instance):
     client, token, _lead, case = await setup(db_session, app_instance, [], prefix="privacy")
+    runner, _ = await add_member(db_session, case, "privacyrun")  # ADR-026: the lead approves a run someone else started
     base = f"/api/v1/cases/{case.id}"
     ms = f"{base}/investigations/multisource"
     async with Keep(client):
         assert (await client.post(f"{base}/evidence/domain", headers=bearer(token), json={"records": S.scenario_c_email_forensic()})).status_code == 201
-        run = (await client.post(ms, headers=bearer(token), json={})).json()
+        run = (await client.post(ms, headers=bearer(runner), json={})).json()
         assert (await client.get(f"{ms}/export?privacy_safe=true", headers=bearer(token))).status_code == 409  # still needs approval
         review = {"decision": "approved", "evidence_fingerprint": run["evidence_fingerprint"], "investigation_id": run["investigation_id"]}
         assert (await client.post(f"{ms}/review", headers=bearer(token), json=review)).status_code == 200

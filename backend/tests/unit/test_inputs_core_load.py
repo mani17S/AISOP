@@ -19,9 +19,11 @@ import app.services.multisource_investigation_service as svc_mod
 from app.models.case import CaseEvidenceModel
 from app.models.evidence import NormalizedEventModel, RawEvidence
 from app.modules.correlation.demo_data import intrusion_chain
+from app.modules.evidence_domains.model import submitter_key
 from app.services.multisource_investigation_service import MultiSourceInvestigationService
 from tests.unit.test_case_synthesis_api import seed_analyst_with_token, seed_case_with_lead
 from tests.unit.test_multisource_api import (  # noqa: F401  (fixtures and helpers)
+    add_member,
     START,
     Keep,
     anyio_backend,
@@ -83,7 +85,7 @@ async def assert_same(db_session, case_id):
     svc = MultiSourceInvestigationService()
     records, digests, keys, rows = await old_path(db_session, case_id)
     db_session._sync.expire_all()
-    n_records, n_digests, n_keys, pairs = await svc._load_inputs(db_session, case_id)
+    n_records, n_digests, n_keys, pairs, _submitters = await svc._load_inputs(db_session, case_id)
     assert n_records == records and n_digests == digests and n_keys == keys      # same values, same order
     assert [type(r) for r in n_records] == [type(r) for r in records]
     for use_llm in (False, True):
@@ -185,8 +187,9 @@ async def test_python_dedup_by_event_id_keeps_the_first_occurrence():
         def __init__(self, rows): self._rows = rows
         async def execute(self, _stmt): return _Rows(self._rows)
 
-    fake = _FakeSession([(eid, {"first": 1}, "a" * 64), (eid, {"second": 2}, "b" * 64), (other, None, None)])
-    records, digests, keys, pairs = await MultiSourceInvestigationService()._load_inputs(fake, uuid.uuid4())
+    fake = _FakeSession([(eid, {"first": 1}, "a" * 64, None, None), (eid, {"second": 2}, "b" * 64, None, None), (other, None, None, None, None)])
+    records, digests, keys, pairs, submitters = await MultiSourceInvestigationService()._load_inputs(fake, uuid.uuid4())
+    assert submitters == ["unknown", "unknown"]  # ADR-028: no submitter recorded = unknown, never invented
     assert records == [{"first": 1}, None] and digests == ["a" * 64, None] and keys == [eid, other]
     assert pairs == [(str(eid), "a" * 64), (str(other), "")]
 
@@ -209,7 +212,9 @@ async def reference_load_inputs(self, session, case_id):
     rows = await self._load_rows(session, case_id)
     records, digests, keys = self._inputs(rows)
     pairs = [(str(ev.id), (ev.raw_evidence.sha256_hash if ev.raw_evidence else "") or "") for ev in rows]
-    return records, digests, keys, pairs
+    submitters = [submitter_key(ev.raw_evidence.submitted_by_client_id if ev.raw_evidence else None,
+                                ev.raw_evidence.submitted_by_label if ev.raw_evidence else None) for ev in rows]
+    return records, digests, keys, pairs, submitters
 
 
 @pytest.mark.anyio
@@ -267,6 +272,7 @@ async def test_evidence_changed_protection_still_raises(db_session, app_instance
 @pytest.mark.anyio
 async def test_start_never_calls_load_rows_and_the_checks_use_the_light_pairs(db_session, app_instance, monkeypatch):
     client, token, _lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="a2count")
+    runner, _ = await add_member(db_session, case, "a2countrun")  # ADR-026: the lead approves a run someone else started
     counts = {"rows": 0, "inputs": 0, "light": 0}
     real = {n: getattr(MultiSourceInvestigationService, n) for n in ("_load_rows", "_load_inputs", "_load_fingerprint_pairs")}
 
@@ -284,7 +290,7 @@ async def test_start_never_calls_load_rows_and_the_checks_use_the_light_pairs(db
         counts.update(rows=0, inputs=0, light=0)
 
     async with Keep(client):
-        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 201
+        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(runner))).status_code == 201
         assert counts == {"rows": 0, "inputs": 1, "light": 1}           # one input load, one light re-check, no ORM load
         reset()
         assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 200   # reused by fingerprint
@@ -317,10 +323,11 @@ async def test_query_selects_three_columns_and_creates_no_orm_entities(db_sessio
         return await real_execute(stmt, *a, **k)
 
     monkeypatch.setattr(db_session, "execute", spy)
-    records, digests, keys, pairs = await MultiSourceInvestigationService()._load_inputs(db_session, cid)
-    assert len(records) == len(digests) == len(keys) == len(pairs) == 10
+    records, digests, keys, pairs, submitters = await MultiSourceInvestigationService()._load_inputs(db_session, cid)
+    assert len(records) == len(digests) == len(keys) == len(pairs) == len(submitters) == 10
     assert len(statements) == 1                                          # one statement for everything
-    assert [c.name for c in statements[0].selected_columns] == ["id", "raw_payload", "sha256_hash"]
+    # ADR-028: plus the two submitter columns (independence only, never part of the fingerprint)
+    assert [c.name for c in statements[0].selected_columns] == ["id", "raw_payload", "sha256_hash", "submitted_by_client_id", "submitted_by_label"]
     sql = " ".join(str(statements[0].compile()).upper().split())
     assert "LEFT OUTER JOIN RAW_EVIDENCE" in sql and "CASE_EVIDENCE" in sql
     assert "ORDER BY NORMALIZED_EVENTS.EVENT_TIMESTAMP ASC, NORMALIZED_EVENTS.ID ASC" in sql

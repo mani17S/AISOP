@@ -29,20 +29,22 @@ from app.modules.correlation.workflow import analyze  # noqa: E402
 from app.modules.evidence_domains import scenarios as S  # noqa: E402
 
 PINNED = {
+    # Re-pinned 2026-12-08 for suff-v7 (ADR-028). Only assessment_sha256 changed (it hashes the rule label): with the label set back to
+    # suff-v6 every case reproduces the previous pin exactly. In-request analysis carries no submitter, so verdicts are unchanged.
     # Re-pinned 2026-12-05 for suff-v6 (ADR-020). The only field that changed is assessment_sha256, which hashes the rule label. For every
     # case, with the label set back to suff-v5 the output reproduces the previous pin exactly, so verdicts, findings and contradictions are unchanged.
-    "demo:01_intrusion_chain": "33416ddb81eac9c31c682d6753dd332164641dba094a418802630ac09673dca1",
-    "demo:02_duplicates_near_duplicates": "4dd429b5ccbe655af5cd4d4e76999ef3b86befd8d84afd9f695a0a3dfd94a6a9",
-    "demo:03_contradictory_evidence": "d605fee7235ab2913a3c4992305784a46fb45cdc2413f105f182019e823a55ae",
+    "demo:01_intrusion_chain": "7c8c3ffc1434be14d49a999c0f965934a74e217b772a708f3e9e5b82fbedbf06",
+    "demo:02_duplicates_near_duplicates": "be87365ee0e6d6edfbe70620df5ee43a79ef0b17d62b289faa7e8530c6d4ddfc",
+    "demo:03_contradictory_evidence": "a6b4cc10ff79e2129ac0c2e113d83f90186f2c4a2b81ae3482d1765aafb2dd5c",
     # Re-pinned 2026-11-25: the demo DNS record states severity "informational"; the IDS adapter used to turn that unmapped value into an invented "medium"
     # and now keeps "informational". Verified as the only difference: forcing that one alert back to "medium" reproduces the previous fingerprint 50dacc9c...
-    "demo:04_unrelated_and_weak_context": "5c2cf43db1fcfabb785f8f171a92f0391f48d9950e717c36be4a877f258a2a27",
+    "demo:04_unrelated_and_weak_context": "9c3d61f9e347299e49817070cc50a102b436c2e9cceceb9ed2c2d9c6f6d3cf38",
     "demo:05_insufficient_unparseable": "a78ea9799b6ef5a9ef687cf162b66878a336ed3bfbcdacf11fa637e6f64bf5a6",
-    "demo:06_uncorroborated_single_alert": "f13216ee4357f56e2fd5b46cf1e67db125bef44f6b3b919aae832fe63a9ed0e8",
-    "envelope:scenario_a_identity_cloud": "93e04e79536501dc3ea5e6d5f68084aa2c2ccbca1ec2a40a20e4865cba90e109",
-    "envelope:scenario_b_network_endpoint": "eda773410ff19c94b097d8e91af6345e4ab6e32a589d59120d6d29c397ebba26",
-    "envelope:scenario_c_email_forensic": "43f639ec6d5064e26d19aec25fd55d5687b2513c7f5520c0bf88d0736582d83b",
-    "synthetic_ssh_600": "0bce775dcf7fc7c0bfb9d8e83ff14589ae1b375ab7e7af715ad13f15a8ca047d",
+    "demo:06_uncorroborated_single_alert": "08f70ced266e3ed167c9dda910027aff58458048ea96cd5a695ffbd811ffe9aa",
+    "envelope:scenario_a_identity_cloud": "4d496bf10ff48f897e4f0c7050906cd210ea0c8ed31042260077ca575df11d7d",
+    "envelope:scenario_b_network_endpoint": "66a53bd46121ec6e603079fb118d632e962e9c328a1c3b738b6ab716b6198f9c",
+    "envelope:scenario_c_email_forensic": "b7346bc30a12bba56023cf4c4d4eb12a7aaec8fb4da1f1ad98039318c1b93257",
+    "synthetic_ssh_600": "b1a48e22e101074cca9502677d8c40ebaa33d56acbc68ae5858017ae042916c9",
 }
 
 

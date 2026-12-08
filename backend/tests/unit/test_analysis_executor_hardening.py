@@ -35,7 +35,7 @@ def anyio_backend():
     return "asyncio"
 
 
-def _sleep_job(records: Any, digests: Any, keys: Any, fingerprint: str) -> tuple[Any, ...]:
+def _sleep_job(records: Any, digests: Any, keys: Any, fingerprint: str, submitters: Any = None) -> tuple[Any, ...]:
     """Stand-in for ``worker_job`` that runs for ``records`` seconds (runs inside the spawned worker)."""
     time.sleep(records)
     return ("ok", {"slept": records})

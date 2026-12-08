@@ -49,6 +49,7 @@ from app.modules.evidence.independence import (
 )
 from app.modules.ai.guardrails.sufficiency_trace import SufficiencyTrace
 from app.modules.evidence_domains.contradictions import classify_materiality
+from app.modules.evidence_domains.model import SUBMITTER_UNKNOWN
 from app.schemas.contradiction import ContradictionCandidate, ContradictionFinding, HypothesisRelation, Materiality
 from app.schemas.investigation import ContextEventItem, InvestigationContext
 from app.schemas.sufficiency import (
@@ -595,6 +596,21 @@ def assess_evidence_sufficiency(
         witness_vantages = {vantage_of(c) for c in witness_units}
         if None not in witness_vantages and len(witness_vantages) == 1:
             findings.append(_finding(ReasonCode.SAME_VANTAGE_ONLY, FindingEffect.LIMITED, [rep[c].event_uuid for c in sorted(witness_units)]))
+        elif any(rep[c].submitter is not None for c in witness_units):
+            # ADR-028 (suff-v7): for STORED evidence the claimed source name is a claim and the authenticated submitter an observed fact.
+            # Two witnesses are independent only if their submitters are KNOWN and differ AND their vantages are not known to be equal.
+            # No such pair (one submitter under several source names, or an unknown submitter) caps the verdict at LIMITED. Contexts
+            # not built from storage carry no submitter and are unaffected. It can only lower a verdict.
+            def independent_witnesses(a: int, b: int) -> bool:
+                sa, sb = rep[a].submitter, rep[b].submitter
+                if sa is None or sb is None or SUBMITTER_UNKNOWN in (sa, sb) or sa == sb:
+                    return False
+                va, vb = vantage_of(a), vantage_of(b)
+                return va is None or vb is None or va != vb
+
+            ordered = sorted(witness_units)
+            if not any(independent_witnesses(a, b) for i, a in enumerate(ordered) for b in ordered[i + 1:]):
+                findings.append(_finding(ReasonCode.SAME_SUBMITTER_ONLY, FindingEffect.LIMITED, [rep[c].event_uuid for c in ordered]))
 
     if not corroborating:
         findings.append(

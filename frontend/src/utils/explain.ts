@@ -49,6 +49,7 @@ const RAISE: Record<string, string> = {
   UNCORROBORATED_QUESTION: 'Add a second, independent source that shares a specific artefact with the first, such as a file hash, a public address, a domain or a logon session.',
   TEMPORAL_ANOMALY: 'Check the event times of the flagged records; they fall outside the window or in the future.',
   CONTRADICTORY_EVIDENCE: 'Resolve the conflict: find a record that explains which statement is correct.',
+  SAME_SUBMITTER_ONLY: 'All records came from one submitter (or the submitter is unknown), so they do not count as independent. Add evidence submitted by a different sensor or analyst.',
   MISSING_REQUIRED_FIELD: 'Supply the missing field in the source record and ingest it again.',
   WEAK_LINK_ONLY: 'Records are related only by host, user, internal address or process name. Add evidence that shares a specific artefact.',
   REPEATED_OBSERVATION_ONLY: 'The same observation was repeated. Add evidence from a different source or a different observation.',

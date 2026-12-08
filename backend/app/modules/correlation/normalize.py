@@ -30,6 +30,7 @@ from app.modules.alerts.adapter_protocol import AlertAdapterRegistry, AlertTimes
 from app.modules.correlation.models import CorrelationEvent, NormalizationResult, RejectedRecord
 from app.modules.evidence_domains.adapters import EvidenceFormatError, is_domain_record, parse_record
 from app.modules.evidence_domains.bridge import is_projectable, observation_to_event
+from app.modules.evidence_domains.model import SUBMITTER_UNKNOWN
 from app.modules.threatintel.validation import InvalidObservableError, normalize_observable
 from app.schemas.alert import CanonicalAlert
 
@@ -402,6 +403,7 @@ def normalize_records(
     assets: Optional[dict[str, str]] = None,
     digests: Optional[list[Optional[str]]] = None,
     event_keys: Optional[list[Optional[uuid.UUID]]] = None,
+    submitters: Optional[list[Optional[str]]] = None,
 ) -> NormalizationResult:
     """
     Normalize a batch. ``assets`` optionally maps an IP address to a host name (asset inventory);
@@ -412,7 +414,8 @@ def normalize_records(
     the SHA-256 already recorded at ingestion (preserving the stored provenance instead of recomputing it)
     and ``event_keys`` supplies the persisted normalized-event ids so every correlated event keeps the id
     of the evidence row it came from. Both are positional; invalid or missing entries fall back to the
-    computed digest / derived key.
+    computed digest / derived key. ``submitters`` (ADR-028, positional, stored evidence only) carries each record's
+    ``submitter_key``; a missing entry is ``SUBMITTER_UNKNOWN``. When ``submitters`` is None nothing is tracked (in-request analysis).
     """
     reg = registry or get_default_registry()
     asset_map = {k: v for k, v in (assets or {}).items()}
@@ -445,6 +448,7 @@ def normalize_records(
             rejected.append(RejectedRecord(record_index=index, reason="RECORD_TOO_LARGE", raw_sha256=digest))
             continue
         key = event_keys[index] if event_keys and index < len(event_keys) else None
+        submitter = None if submitters is None else ((submitters[index] if index < len(submitters) else None) or SUBMITTER_UNKNOWN)
         if not isinstance(obj, dict):
             rejected.append(RejectedRecord(record_index=index, reason="NOT_AN_OBJECT", raw_sha256=digest))
             continue
@@ -457,6 +461,8 @@ def normalize_records(
                     obj, key=key or uuid.uuid5(EVENT_NAMESPACE, f"{digest}:{index}"), record_index=index, raw_sha256=digest,
                     integrity="digest_attested" if supplied else "digest_computed",
                 )
+                if submitter is not None:
+                    obs = obs.model_copy(update={"submitter": submitter})
             except EvidenceFormatError as exc:
                 rejected.append(RejectedRecord(record_index=index, reason=exc.code, raw_sha256=digest))
                 continue
@@ -482,7 +488,8 @@ def normalize_records(
                 # would place the record on the timeline (and in time-windowed correlation) as if observed then.
                 rejected.append(RejectedRecord(record_index=index, reason="TIMESTAMP_MISSING_OR_INVALID", raw_sha256=digest))
                 continue
-            events.append(_to_event(alert, obj, index, digest, asset_map, key))
+            event = _to_event(alert, obj, index, digest, asset_map, key)
+            events.append(event if submitter is None else event.model_copy(update={"submitter": submitter}))
         except AlertTimestampError:
             rejected.append(RejectedRecord(record_index=index, reason="TIMESTAMP_MISSING_OR_INVALID", raw_sha256=digest))
         except Exception as exc:  # noqa: BLE001 - classify, never leak the message

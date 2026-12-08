@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.contradiction import ContradictionFinding, Materiality
 
 #: Version of the deterministic rule table. Bump on any rule/threshold change.
-SUFFICIENCY_RULE_VERSION = "suff-v6"  # v6 (ADR-020): contradiction check tells distinct same-millisecond records apart by their typed fields; v5 (ADR-017): v4 plus vantage-level independence (SAME_VANTAGE_ONLY); v4 (ADR-013 Rev 2): contradiction findings from independent sources; see schemas/contradiction.py
+SUFFICIENCY_RULE_VERSION = "suff-v7"  # v7 (ADR-028): stored evidence is independent only across distinct (submitter, source) pairs (SAME_SUBMITTER_ONLY); v6 (ADR-020): contradiction check tells distinct same-millisecond records apart by their typed fields; v5 (ADR-017): v4 plus vantage-level independence (SAME_VANTAGE_ONLY); v4 (ADR-013 Rev 2): contradiction findings from independent sources; see schemas/contradiction.py
 
 
 class SufficiencyVerdict(StrEnum):
@@ -49,6 +49,7 @@ class ReasonCode(StrEnum):
     WEAK_LINK_ONLY = "WEAK_LINK_ONLY"
     REPEATED_OBSERVATION_ONLY = "REPEATED_OBSERVATION_ONLY"
     SAME_VANTAGE_ONLY = "SAME_VANTAGE_ONLY"
+    SAME_SUBMITTER_ONLY = "SAME_SUBMITTER_ONLY"
     IRRELEVANT_EVIDENCE_EXCLUDED = "IRRELEVANT_EVIDENCE_EXCLUDED"
     GATE_EVALUATION_ERROR = "GATE_EVALUATION_ERROR"
 

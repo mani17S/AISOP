@@ -63,6 +63,7 @@ async def test_a_file_that_merely_predates_the_email_is_not_a_contradiction_thro
         assert imp.status_code == 201 and imp.json()["accepted"] == 6
         r = await client.post(START.format(cid=case.id), json={}, headers=bearer(token))
     inc = max(r.json()["incidents"], key=lambda i: i["event_count"])
-    assert inc["contradictions"] == [] and inc["sufficiency"]["verdict"] == "sufficient"
+    assert inc["contradictions"] == [] and inc["sufficiency"]["verdict"] == "limited"  # ADR-028: one analyst imported every record (one submitter), so different source names are claims: capped at LIMITED
+    assert "SAME_SUBMITTER_ONLY" in inc["sufficiency"]["reason_codes"]
     assert "T1566.001" in {m["technique_id"] for m in inc["mitre"]}
     assert not any(c.startswith("CONTRADICTORY_EVIDENCE") for c in inc["sufficiency"]["reason_codes"])

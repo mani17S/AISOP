@@ -17,6 +17,7 @@ from app.modules.correlation.demo_data import intrusion_chain
 from tests.unit.test_multisource_api import (  # noqa: F401  (fixtures and helpers)
     START,
     Keep,
+    add_member,
     anyio_backend,
     app_instance,
     auth_settings,
@@ -46,8 +47,9 @@ def review_body(status, decision="approved"):
 @pytest.mark.anyio
 async def test_lead_review_flow_not_reviewed_then_approved_and_shown_in_status_and_report(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvA")
+    runner, _ = await add_member(db_session, case, "rvArun")  # ADR-026: the lead approves a run someone else started
     async with Keep(client):
-        status = await run_investigation(client, token, case)
+        status = await run_investigation(client, runner, case)
         assert status["review"]["state"] == "not_reviewed"
         r = await client.post(REVIEW.format(cid=case.id), json={"investigation_id": status["investigation_id"], "decision": "approved", "evidence_fingerprint": status["evidence_fingerprint"], "note": "Checked the timeline against the host log."}, headers=bearer(token))
         assert r.status_code == 200, r.text
@@ -103,8 +105,9 @@ async def test_review_without_an_investigation_is_refused(db_session, app_instan
 @pytest.mark.anyio
 async def test_review_goes_stale_when_evidence_changes_and_cannot_be_given_to_the_old_run(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvE")
+    runner, _ = await add_member(db_session, case, "rvErun")
     async with Keep(client):
-        status = await run_investigation(client, token, case)
+        status = await run_investigation(client, runner, case)
         body = review_body(status)
         assert (await client.post(REVIEW.format(cid=case.id), json=body, headers=bearer(token))).status_code == 200
         extra = {"source_type": "generic_siem", "rule_id": "R-EXTRA-REVIEW", "rule_name": "extra record", "severity": "low", "timestamp": "2026-11-07T09:30:00Z", "host": "x", "user": "y"}
@@ -119,8 +122,9 @@ async def test_review_goes_stale_when_evidence_changes_and_cannot_be_given_to_th
 @pytest.mark.anyio
 async def test_reviews_are_append_only_audit_rows_the_latest_wins_and_the_note_is_cleaned(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvF")
+    runner, _ = await add_member(db_session, case, "rvFrun")
     async with Keep(client):
-        status = await run_investigation(client, token, case)
+        status = await run_investigation(client, runner, case)
         first = await client.post(REVIEW.format(cid=case.id), json={**review_body(status, "rejected"), "note": "ok\x07bell\x00nul <b>markup</b>"}, headers=bearer(token))
         assert first.status_code == 200 and first.json()["state"] == "rejected"
         assert "\x07" not in first.json()["note"] and "\x00" not in first.json()["note"]
@@ -137,9 +141,10 @@ async def test_reviews_are_append_only_audit_rows_the_latest_wins_and_the_note_i
 @pytest.mark.anyio
 async def test_review_cannot_attach_to_a_newer_run_the_reviewer_did_not_see(db_session, app_instance):
     client, token, _lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="rvG")
+    runner, _ = await add_member(db_session, case, "rvGrun")
     async with Keep(client):
-        seen = await run_investigation(client, token, case)
-        forced = await client.post(START.format(cid=case.id), json={"force": True}, headers=bearer(token))
+        seen = await run_investigation(client, runner, case)
+        forced = await client.post(START.format(cid=case.id), json={"force": True}, headers=bearer(runner))
         assert forced.status_code == 201 and forced.json()["evidence_fingerprint"] == seen["evidence_fingerprint"]
         newer = forced.json()["investigation_id"]
         assert newer != seen["investigation_id"]

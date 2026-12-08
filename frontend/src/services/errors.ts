@@ -126,6 +126,13 @@ function parseEnvelope(body: unknown): ParsedEnvelope | null {
   };
 }
 
+/** Fixed client-side text for stable codes the screen must explain the same way every time (server text is not shown). */
+const FIXED_CODE_MESSAGES: Record<string, string> = {
+  // ADR-026: the approver must not be the analyst who started the run.
+  SELF_APPROVAL_REFUSED:
+    'You started this investigation run, so another case lead must approve it. Ask a second lead, or hand the case over to one.',
+};
+
 const GENERIC_SERVER = 'The server could not complete the request. Try again, or contact an administrator.';
 const GENERIC_REQUEST = 'The request could not be processed. Check the entered values and try again.';
 
@@ -160,6 +167,10 @@ export function apiErrorFromResponse(
     // New contract: the backend message is safe by construction (and still filtered here). Legacy: always generic.
     const base = envelope?.message ?? GENERIC_SERVER;
     return new ApiError('server', status, withReference(base, requestId), requestId, code);
+  }
+  const fixed = envelope ? FIXED_CODE_MESSAGES[envelope.code] : undefined;
+  if (envelope && fixed) {
+    return new ApiError('validation', status, withReference(fixed, requestId), requestId, envelope.code);
   }
   if (envelope) {
     const fields = envelope.fieldErrors.map((f) => (f.field ? `${f.field}: ${f.message}` : f.message)).join(' ');

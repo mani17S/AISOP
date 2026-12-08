@@ -160,7 +160,8 @@ async def test_clean_evidence_gives_the_same_verdict_and_reason_codes_on_both_pa
     r = await run3(db_session, app_instance, builder(), f"b-clean-{builder.__name__[9:13]}")
     a, b = project_inc(r["inc"]), project_audit(r["audit_inv"])
     assert a == b, (a, b)
-    assert a["verdict"] == "sufficient" and not any(c.startswith("CONTRADICTORY") for c in a["reason_codes"])
+    assert a["verdict"] == "limited" and "SAME_SUBMITTER_ONLY" in a["reason_codes"]  # ADR-028: one analyst imported every record (one submitter), so different source names are claims: capped at LIMITED
+    assert not any(c.startswith("CONTRADICTORY") for c in a["reason_codes"])
     assert not any(g.startswith("CONTEXT_TRUNCATED") for g in r["case"]["output"]["uncertainty_and_data_gaps"])
 
 
@@ -217,7 +218,7 @@ async def test_report_path_projection_matches_the_incident_path_for_contradictio
     r = await run3(db_session, app_instance, builder(), f"b-rep-{code[-5:]}")
     inc = project_inc(r["inc"])
     rep = project_audit(r["audit_rep"])
-    assert inc["verdict"] == rep["verdict"] == "limited" and inc["rule_version"] == rep["rule_version"] == "suff-v6"
+    assert inc["verdict"] == rep["verdict"] == "limited" and inc["rule_version"] == rep["rule_version"] == "suff-v7"
     assert [c for c in inc["reason_codes"] if c.startswith("CONTRADICTORY")] == [c for c in rep["reason_codes"] if c.startswith("CONTRADICTORY")] == [code]
     gaps = r["bundle"]["technical_report"]["investigation_gaps"]
     assert any(code in g for g in gaps)                                               # the contradiction is disclosed in the report bundle

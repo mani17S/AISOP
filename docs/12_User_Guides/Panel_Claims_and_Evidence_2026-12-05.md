@@ -40,6 +40,8 @@ Test run for this page (2026-12-05, from the repository root, `.venv\Scripts\pyt
 - Case-scoped multi-source investigation: `backend/app/services/multisource_investigation_service.py`, `backend/app/modules/correlation/workflow.py` (`analyze()`), API in `backend/app/api/v1/endpoints/cases.py`.
 - Review queue for a case lead (cases whose latest result has no current decision): `backend/app/services/review_queue.py`.
 - Analyst decisions bound to an exact result: `backend/app/services/detection_review.py`, `backend/app/services/verdict_history.py`.
+- Case-imported evidence is case-scoped (ADR-027, 2026-12-08): hidden from global event and entity search, linkable only by members of a case that already links it (`backend/app/services/case_scoped_evidence.py`, tests `test_adr027_case_scoped_evidence.py`).
+- Correlation size bound (ADR-029, 2026-12-08): besides the 1,000-item evidence cap, a run needing more than 250,000 correlation links is refused with a message (413), never truncated (`correlation/correlator.py`, tests `test_adr029_link_budget.py`).
 
 **How verified**
 - Tests: `backend/tests/unit/test_multisource_workflow.py`, `test_multisource_api.py`, `test_review_queue.py`, `test_detection_review.py` (all passed 2026-12-05).
@@ -306,6 +308,7 @@ Every factor is shown with its contribution. Analyst statements and AI output ar
 **Beyond the abstract**
 - **Rules only from validated templates, with abstention codes.** The generator offers a rule only if a template exists and the rule passes its own tests on the case's records and look-alikes; otherwise it returns one of 12 named reasons (for example `INSUFFICIENT_EVIDENCE`, `CONTRADICTORY_EVIDENCE`, `IOC_HASH_ONLY`, `TOOL_ASSERTED_ONLY`, `NO_TEMPLATE`, `OBSERVED_FORM_NOT_COVERED`) in `sigma/generator.py`.
 - **Never auto-deployed.** A decision binds one exact rule text (its SHA-256), the investigation run and the evidence fingerprint; export returns only the approved bytes and only while the evidence is unchanged; "Nothing here is ever deployed anywhere" (`detection_review.py`).
+- **Approver is not the runner (ADR-026, 2026-12-08).** The case lead cannot approve a result or rule from a run the lead started (409 `SELF_APPROVAL_REFUSED`); only a security admin may self-approve, with a break-glass reason that is stored and printed in the released report, which always names approver and runner. Tests `test_adr026_separation_of_duties.py`. Collusion between two accounts is not prevented.
 - **False-positive band checked against data.** The two rules marked HIGH_RISK were the ones that matched widely (`Detection_Rules_Evaluation.md`).
 
 **Limit:** 22 of 28 documented techniques have no template; no false-positive rate on benign enterprise data (no such corpus); rules read Sysmon process creation, not Security 4688.

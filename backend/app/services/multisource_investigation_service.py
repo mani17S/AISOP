@@ -41,7 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from app.core.rbac import AuthenticatedAnalyst, can_link_case_evidence
+from app.core.rbac import AuthenticatedAnalyst, GlobalRole, can_link_case_evidence
 from app.models.analyst import Analyst
 from app.models.case import CaseAssignmentModel, CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
@@ -58,12 +58,14 @@ from app.modules.ai.guardrails.sufficiency_trace import RATIONALE_SCHEMA, build_
 from app.modules.correlation.mitre import MAPPING_VERSION
 from app.modules.correlation.report import REASON_EXPLANATIONS
 from app.modules.correlation.stress import stress_test as run_stress_test
+from app.modules.correlation.correlator import LinkBudgetExceeded
 from app.modules.detection_engineering.sigma.generator import detection_candidates as build_detection_candidates
 from app.modules.correlation.workflow import WORKFLOW_VERSION, IncidentAnalysis, WorkflowResult, run_workflow
 from app.services import analysis_executor
 from app.services.attack_reference_service import resolve_attack_reference
 from app.modules.correlation.mitre import MAPPING_VERSION as _LEGACY_MAPPING_VERSION  # noqa: F401
 from app.modules.evidence_domains.bridge import is_dated, is_machine
+from app.modules.evidence_domains.model import submitter_key
 from app.modules.evidence_domains.ti import IndicatorProvider
 from app.modules.correlation.mitre_endpoint import ENDPOINT_MAPPING_VERSION
 from app.modules.evidence_domains.domain_attack import DOMAIN_MAPPING_VERSION
@@ -89,12 +91,16 @@ MAX_OBSERVATIONS_LISTED = 500
 #: evidence clusters; 1,000 events took about 2.5 s and 155 MB in the worst (single large incident) shape and the
 #: cost grows roughly four-fold per doubling, so larger case evidence sets are refused rather than risking memory
 #: exhaustion. The stored-result caps keep one audit row (and the activity feed that lists it) bounded.
+#: ADR-029: on the densest shape (shared host/user/IP) 1,000 events give 499,500 links in about 9.4 s, so the correlator also
+#: refuses a run above ``correlator.MAX_LINKS_PER_RUN`` links (``CorrelationTooDense``, same 413 class), never truncating.
 MAX_EVIDENCE_PER_RUN = 1000
 MAX_EVIDENCE_PER_STRESS_TEST = 300  # every source costs one more full run
 _STRESS_SLOT = asyncio.Semaphore(1)
 MAX_STORED_INCIDENTS = 25
 MAX_REJECTED_LISTED = 200
 MAX_CONTRADICTIONS_LISTED = 200
+_TOO_DENSE = ("The case evidence is too densely connected for one investigation (correlation link limit reached); nothing was "
+              "truncated. Split the case by time range or host.")
 
 #: One investigation per case at a time (in-process). A second concurrent request waits, then finds the stored
 #: result by fingerprint and reuses it instead of running and storing a duplicate. Does not coordinate separate
@@ -148,6 +154,34 @@ class InvestigationMismatch(MultiSourceError):
     code = "conflict_investigation_changed"
 
 
+class SelfApprovalRefused(MultiSourceError):
+    """ADR-026: the approver started the run under review. Only a security admin may override, with a recorded break-glass reason."""
+
+    code = "self_approval_refused"
+
+
+class CorrelationTooDense(EvidenceTooLarge):
+    """ADR-029: the case evidence would need more correlation links than one run may build; refused, never truncated."""
+
+
+def _separation_of_duties(actor: AuthenticatedAnalyst, run: CaseAuditEventModel, decision: str,
+                          break_glass_reason: Optional[str]) -> dict[str, Any]:
+    """
+    ADR-026 (option 4). The approver must not be the analyst who started the run (``actor_analyst_id`` of the run's audit row; a
+    reused run keeps its original starter, a forced re-run makes its starter the runner). A security admin may approve their own
+    run only with a break-glass reason, which is stored and printed in the release. A rejection releases nothing, so it is not
+    restricted. Returns the keys added to the review row; raises ``SelfApprovalRefused`` otherwise.
+    """
+    self_review = run.actor_analyst_id is not None and run.actor_analyst_id == actor.analyst_id
+    out: dict[str, Any] = {"runner": run.actor_username, "self_approved": False, "break_glass": False, "break_glass_reason": None}
+    if decision != "approved" or not self_review:
+        return out
+    reason = clean_note(break_glass_reason)
+    if actor.global_role != GlobalRole.SECURITY_ADMIN or reason is None:
+        raise SelfApprovalRefused("You started this investigation run, so another case lead must approve it.")
+    return {**out, "self_approved": True, "break_glass": True, "break_glass_reason": reason[:MAX_REVIEW_NOTE_CHARS]}
+
+
 def _iso(dt: Optional[datetime]) -> Optional[str]:
     if dt is None:
         return None
@@ -183,16 +217,19 @@ class MultiSourceInvestigationService:
 
     async def _load_inputs(
         self, session: AsyncSession, case_id: uuid.UUID
-    ) -> tuple[list[Any], list[Optional[str]], list[uuid.UUID], list[tuple[str, str]]]:
+    ) -> tuple[list[Any], list[Optional[str]], list[uuid.UUID], list[tuple[str, str]], list[str]]:
         """
         Proposal A2: ``_load_rows`` + ``_inputs`` + the fingerprint pairs from ONE column-only SELECT (no ORM entities).
-        Returns (records, digests, keys, fingerprint pairs) with the exact semantics of the old two-step path: the same ORDER BY
+        Returns (records, digests, keys, fingerprint pairs, submitters) with the exact semantics of the old two-step path: the same ORDER BY
         (event_timestamp, id; the analysis depends on record order), the same visibility (join on ``case_evidence.case_id`` only), the
         outer join keeps a row whose raw record is missing (record None, digest None, fingerprint digest ""), and a payload that is not
         a dict gives record None with the real digest. The Python de-duplication by event id mirrors ``.unique()`` in ``_load_rows``.
+        ADR-028: ``submitters`` holds each record's ``submitter_key`` (``unknown`` for records stored before ADR-028); it is not part
+        of the fingerprint (a version bump of the rule table makes older runs stale instead).
         """
         stmt = (
-            select(NormalizedEventModel.id, RawEvidence.raw_payload, RawEvidence.sha256_hash)
+            select(NormalizedEventModel.id, RawEvidence.raw_payload, RawEvidence.sha256_hash,
+                   RawEvidence.submitted_by_client_id, RawEvidence.submitted_by_label)
             .select_from(NormalizedEventModel)
             .join(CaseEvidenceModel, NormalizedEventModel.id == CaseEvidenceModel.evidence_id)
             .outerjoin(RawEvidence, NormalizedEventModel.raw_evidence_id == RawEvidence.id)
@@ -203,8 +240,9 @@ class MultiSourceInvestigationService:
         digests: list[Optional[str]] = []
         keys: list[uuid.UUID] = []
         pairs: list[tuple[str, str]] = []
+        submitters: list[str] = []
         seen: set[uuid.UUID] = set()
-        for event_id, payload, digest in (await session.execute(stmt)).all():
+        for event_id, payload, digest, client_id, label in (await session.execute(stmt)).all():
             if event_id in seen:
                 continue
             seen.add(event_id)
@@ -212,7 +250,8 @@ class MultiSourceInvestigationService:
             digests.append(digest)
             keys.append(event_id)
             pairs.append((str(event_id), digest or ""))
-        return records, digests, keys, pairs
+            submitters.append(submitter_key(client_id, label))
+        return records, digests, keys, pairs, submitters
 
     async def _load_fingerprint_pairs(self, session: AsyncSession, case_id: uuid.UUID) -> list[tuple[str, str]]:
         """
@@ -300,10 +339,13 @@ class MultiSourceInvestigationService:
         )).scalar_one()
         if linked > MAX_EVIDENCE_PER_STRESS_TEST:
             raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit for a stress test is {MAX_EVIDENCE_PER_STRESS_TEST}.")
-        records, digests, keys, _pairs = await self._load_inputs(session, case_id)
+        records, digests, keys, _pairs, submitters = await self._load_inputs(session, case_id)
         await session.rollback()  # no connection is held while the runs are computed
         async with _STRESS_SLOT:  # many full runs each: one stress test at a time, so they cannot pile up
-            return await asyncio.to_thread(run_stress_test, records, digests, keys)
+            try:
+                return await asyncio.to_thread(run_stress_test, records, digests, keys, submitters)
+            except LinkBudgetExceeded:
+                raise CorrelationTooDense(_TOO_DENSE) from None
 
     # ── start ───────────────────────────────────────────────────────────────
     async def start(
@@ -352,7 +394,7 @@ class MultiSourceInvestigationService:
         if linked > MAX_EVIDENCE_PER_RUN:
             raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit per investigation is {MAX_EVIDENCE_PER_RUN}.")
 
-        records, digests, keys, pairs = await self._load_inputs(session, case_id)
+        records, digests, keys, pairs, submitters = await self._load_inputs(session, case_id)
         fp = self.fingerprint_from_pairs(pairs, use_llm)
 
         latest = await self._latest(session, case_id)
@@ -368,14 +410,18 @@ class MultiSourceInvestigationService:
 
         # The optional local ATT&CK catalogue is only needed when a model is invoked; resolved lazily, loaded at most once.
         payload = None
-        if not use_llm and indicators is None and analysis_executor.enabled():
-            # ANALYSIS_WORKER_PROCESSES > 0: the same analyze + build_payload run in a worker process (falls back to a thread if the pool breaks).
-            # The worker receives no indicator provider, so with local TI feeds loaded the run stays in-process: the result never
-            # depends on the execution mode (worker mode would otherwise silently drop the TI enrichment).
-            payload = await analysis_executor.run_deterministic(records, digests, keys, fp)
-        else:
-            result = await run_workflow(records, None, llm_provider if use_llm else None, digests, keys, indicators=indicators,
-                                        attack_reference=resolve_attack_reference() if use_llm else None)
+        try:
+            if not use_llm and indicators is None and analysis_executor.enabled():
+                # ANALYSIS_WORKER_PROCESSES > 0: the same analyze + build_payload run in a worker process (falls back to a thread if the pool breaks).
+                # The worker receives no indicator provider, so with local TI feeds loaded the run stays in-process: the result never
+                # depends on the execution mode (worker mode would otherwise silently drop the TI enrichment).
+                payload = await analysis_executor.run_deterministic(records, digests, keys, fp, submitters)
+            else:
+                result = await run_workflow(records, None, llm_provider if use_llm else None, digests, keys, indicators=indicators,
+                                            attack_reference=resolve_attack_reference() if use_llm else None, submitters=submitters)
+        except LinkBudgetExceeded:
+            # ADR-029: refused before any verdict exists; nothing is stored and nothing reaches the sufficiency gate.
+            raise CorrelationTooDense(_TOO_DENSE) from None
 
         if self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), use_llm) != fp:
             await session.rollback()
@@ -436,13 +482,21 @@ class MultiSourceInvestigationService:
 
     async def review_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst,
                                rule_sha256: str, decision: str, note: Optional[str],
-                               investigation_id: uuid.UUID, evidence_fingerprint: str) -> dict[str, Any]:
-        """The case lead's decision on one exact candidate rule text (ADR-012 DE-5). Append-only audit row."""
+                               investigation_id: uuid.UUID, evidence_fingerprint: str,
+                               break_glass_reason: Optional[str] = None) -> dict[str, Any]:
+        """The case lead's decision on one exact candidate rule text (ADR-012 DE-5). Append-only audit row.
+        ADR-026: rules are derived from the run, so the approver must not be the analyst who started it (break-glass excepted)."""
         case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
         if case is None:
             raise CaseNotFound("Case not found or access denied.")
         if case.status in (CaseStatus.CLOSED.value, CaseStatus.ARCHIVED.value):
             raise CaseClosed("The case is closed or archived; it can no longer be reviewed.")
+        run = await self._latest(session, case_id)
+        if run is None:
+            raise NoInvestigation("No multi-source investigation has been started for this case.")
+        if run.id != investigation_id:
+            raise InvestigationMismatch("The investigation or its evidence changed; reload the candidates and review again.")
+        duties = _separation_of_duties(actor, run, decision, break_glass_reason)  # before the analysis: a refusal costs nothing
         out = await self._detection_payload(session, case_id)
         if str(investigation_id) != out["investigation_id"] or evidence_fingerprint != out["evidence_fingerprint"]:
             raise InvestigationMismatch("The investigation or its evidence changed; reload the candidates and review again.")
@@ -456,7 +510,7 @@ class MultiSourceInvestigationService:
             action=DETECTION_REVIEW_ACTION,
             details={"rule_sha256": rule_sha256, "rule_id": cand["rule"]["id"], "technique_id": cand["technique_id"],
                      "decision": decision, "note": clean_note(note), "sigma_yaml": cand["sigma_yaml"],
-                     "investigation_audit_id": out["investigation_id"], "evidence_fingerprint": out["evidence_fingerprint"]},
+                     "investigation_audit_id": out["investigation_id"], "evidence_fingerprint": out["evidence_fingerprint"], **duties},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -483,7 +537,8 @@ class MultiSourceInvestigationService:
             raise ExportNotApproved("Export refused: the case lead has not approved this rule for the current evidence.")
         session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
-            action=DETECTION_EXPORT_ACTION, details={"rule_sha256": rule_sha256, "investigation_audit_id": str(latest.id)},
+            action=DETECTION_EXPORT_ACTION, details={"rule_sha256": rule_sha256, "investigation_audit_id": str(latest.id),
+                                                     "run_by": mine.get("runner"), "break_glass": bool(mine.get("break_glass"))},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -493,7 +548,8 @@ class MultiSourceInvestigationService:
             svc_logger.error("Detection export audit write failed", error_type=type(exc).__name__)
             raise PersistenceFailed("Audit logging failed; the rule was not released.") from None
         return {"filename": f"aisop-{str(mine.get('technique_id', 'rule')).lower()}-{rule_sha256[:12]}.yml", "sigma_yaml": text,
-                "rule_sha256": rule_sha256, "approved_by": state["reviewed_by"], "approved_at": state["reviewed_at"]}
+                "rule_sha256": rule_sha256, "approved_by": state["reviewed_by"], "approved_at": state["reviewed_at"],
+                "run_by": state.get("run_by"), "break_glass": state.get("break_glass", False), "break_glass_reason": state.get("break_glass_reason")}
 
     async def _detection_payload(self, session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any]:
         """
@@ -508,14 +564,17 @@ class MultiSourceInvestigationService:
         )).scalar_one()
         if linked > MAX_EVIDENCE_PER_RUN:
             raise EvidenceTooLarge(f"The case has {linked} evidence items; the limit is {MAX_EVIDENCE_PER_RUN}.")
-        records, digests, keys, pairs = await self._load_inputs(session, case_id)
+        records, digests, keys, pairs, submitters = await self._load_inputs(session, case_id)
         stored = latest.details or {}
         if self.fingerprint_from_pairs(pairs, bool(stored.get("use_llm"))) != stored.get("evidence_fingerprint"):
             raise InvestigationMismatch("Evidence changed since the last investigation; re-run it first.")
         investigation_id = str(latest.id)
         await session.rollback()  # no connection is held while the analysis runs
         from app.modules.correlation.workflow import analyze
-        result = await asyncio.to_thread(analyze, records, digests=digests, event_keys=keys)
+        try:
+            result = await asyncio.to_thread(analyze, records, digests=digests, event_keys=keys, submitters=submitters)
+        except LinkBudgetExceeded:
+            raise CorrelationTooDense(_TOO_DENSE) from None
         return {"investigation_id": investigation_id, "evidence_fingerprint": stored.get("evidence_fingerprint"),
                 **build_detection_candidates(str(case_id), result)}
 
@@ -558,10 +617,12 @@ class MultiSourceInvestigationService:
         )).scalars().all()
         mine = next((r for r in rows if (r.details or {}).get("investigation_audit_id") == str(latest.id)), None)
         if mine is None:
-            return {"state": "stale" if stale else "not_reviewed", "decision": None, "reviewed_by": None, "reviewed_at": None, "note": None}
+            return {"state": "stale" if stale else "not_reviewed", "decision": None, "reviewed_by": None, "reviewed_at": None, "note": None,
+                    "run_by": latest.actor_username, "break_glass": False, "break_glass_reason": None}
         d = mine.details or {}
         return {"state": "stale" if stale else d.get("decision"), "decision": d.get("decision"), "reviewed_by": mine.actor_username,
-                "reviewed_at": _iso(mine.created_at), "note": d.get("note")}
+                "reviewed_at": _iso(mine.created_at), "note": d.get("note"), "run_by": latest.actor_username,
+                "break_glass": bool(d.get("break_glass")), "break_glass_reason": d.get("break_glass_reason")}
 
     async def review(
         self,
@@ -573,8 +634,10 @@ class MultiSourceInvestigationService:
         evidence_fingerprint: str,
         investigation_id: uuid.UUID,
         note: Optional[str],
+        break_glass_reason: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Record the lead's decision on the latest stored investigation, which must be the run the lead names. Append-only."""
+        """Record the lead's decision on the latest stored investigation, which must be the run the lead names. Append-only.
+        ADR-026: the approver must not be the analyst who started that run (security-admin break-glass excepted, recorded)."""
         case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
         if case is None:
             raise CaseNotFound("Case not found or access denied.")
@@ -587,6 +650,7 @@ class MultiSourceInvestigationService:
         current_fp = self.fingerprint_from_pairs(await self._load_fingerprint_pairs(session, case_id), bool((latest.details or {}).get("use_llm")))
         if investigation_id != latest.id or evidence_fingerprint != stored_fp or current_fp != stored_fp:
             raise InvestigationMismatch("The investigation or its evidence changed; reload it and review the current result.")
+        duties = _separation_of_duties(actor, latest, decision, break_glass_reason)
         clean_note = None
         if note:
             clean_note = "".join(ch for ch in note if ch.isprintable() or ch in " \n")[:MAX_REVIEW_NOTE_CHARS].strip() or None
@@ -594,7 +658,8 @@ class MultiSourceInvestigationService:
         session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=MULTISOURCE_REVIEW_ACTION, context_sha256=latest.context_sha256,
-            details={"decision": decision, "note": clean_note, "evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id)},
+            details={"decision": decision, "note": clean_note, "evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id),
+                     **duties},
             created_at=now,
         ))
         try:
@@ -622,9 +687,12 @@ class MultiSourceInvestigationService:
             raise ExportNotApproved(f"Export refused: review state is {review['state']}.")
         parts = [
             "# AISOP investigation report (approved)",
-            f"Approved by {review['reviewed_by']} at {review['reviewed_at']}. Evidence fingerprint {stored_fp}.",
+            f"Approved by {review['reviewed_by']} at {review['reviewed_at']}. Investigation run by {review.get('run_by')}. Evidence fingerprint {stored_fp}.",
             "The approval records a human decision about this result. It does not make any claim in the report more certain.",
         ]
+        if review.get("break_glass"):  # ADR-026: a self-approval is only possible under break-glass and is always disclosed
+            parts.append(f"Self-approved under break-glass by {review['reviewed_by']}. Reason: "
+                         + " ".join(str(review.get("break_glass_reason") or "").split()))
         if review.get("note"):
             parts.append("Reviewer note: " + str(review["note"]).replace("\n", " "))
         if payload.get("batch_report_markdown"):
@@ -641,6 +709,7 @@ class MultiSourceInvestigationService:
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=MULTISOURCE_EXPORT_ACTION, context_sha256=latest.context_sha256,
             details={"evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id), "approved_by": review["reviewed_by"],
+                     "run_by": review.get("run_by"), "break_glass": review.get("break_glass", False),
                      "privacy_safe": privacy_safe, "replaced": replaced},
             created_at=datetime.now(timezone.utc),
         ))

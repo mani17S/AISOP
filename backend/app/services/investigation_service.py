@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.models.evidence import NormalizedEventModel
-from app.modules.evidence_domains.model import stored_event_time_unknown
+from app.modules.evidence_domains.model import stored_event_time_unknown, stored_submitter
 from app.modules.ai.context_builder import (
     IncompleteContextOverflowError,
     InvestigationContextBuilder,
@@ -215,6 +215,7 @@ class InvestigationPipelineService:
                     source_identifier=source_id,
                     summary=summary,
                     attributes=dict(ev.normalized_payload or {}),
+                    submitter=stored_submitter(ev.raw_evidence),  # ADR-028: independence only; never serialised or prompted
                 )
                 context_events.append(c_ev)
             else:

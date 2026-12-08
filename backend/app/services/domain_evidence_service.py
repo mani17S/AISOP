@@ -18,8 +18,11 @@ Design points:
   the column holds the ingestion time purely so the row can be stored, and the row's ``normalized_payload`` states
   ``event_time: null`` and ``event_timestamp_is_ingestion_time: true``. The investigation never reads that column
   for domain evidence: it re-derives the time from the preserved raw payload (so it cannot be mistaken for event time).
-* Case isolation: the case row is checked first (404 for unknown cases; the router already enforces case roles);
-  a record already stored for another case is linked here only by this request, never exposed from the other case.
+* Case isolation (ADR-027): the case row is checked first (404 for unknown cases; the router already enforces case roles).
+  Imported records (``source_type="aisop_evidence"``) are case-scoped: they are excluded from the global event list and
+  entity search, and ``link_evidence_to_case`` / ``create_case(initial_evidence_ids)`` accept one only from an analyst on a
+  case that already links it (``app.services.case_scoped_evidence``). Re-importing identical content links the existing
+  record here, because the submitter already holds the bytes; that reveals only that identical content exists (accepted, Low).
 * Atomic: any storage failure rolls the whole request back and nothing (including the audit row) is kept.
 """
 
@@ -34,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import submitter_of_analyst
 from app.core.rbac import AuthenticatedAnalyst
 from app.models.case import CaseAuditEventModel, CaseEvidenceModel, CaseModel, CaseStatus
 from app.models.evidence import NormalizedEventModel, RawEvidence
@@ -81,9 +85,13 @@ def _has_nul(obj: Any) -> bool:
 
 class DomainEvidenceService:
     @staticmethod
-    async def _create(session: AsyncSession, record: dict, digest: str, obs: Any, now: datetime) -> uuid.UUID:
+    async def _create(
+        session: AsyncSession, record: dict, digest: str, obs: Any, now: datetime, actor: AuthenticatedAnalyst | None = None
+    ) -> uuid.UUID:
         """Insert the raw record (unchanged) and its derived normalized event; returns the normalized event id."""
-        raw = RawEvidence(source_type="aisop_evidence", source_identifier=obs.source_system[:255], sha256_hash=digest, raw_payload=record)
+        submitter = submitter_of_analyst(actor)  # ADR-028: authenticated submitter (metadata, outside sha256_hash)
+        raw = RawEvidence(source_type="aisop_evidence", source_identifier=obs.source_system[:255], sha256_hash=digest, raw_payload=record,
+                          submitted_by_client_id=submitter[0], submitted_by_label=submitter[1], submission_path="domain_import")
         session.add(raw)
         await session.flush()
         event = NormalizedEventModel(
@@ -170,7 +178,7 @@ class DomainEvidenceService:
                 raw = (await session.execute(select(RawEvidence).where(RawEvidence.sha256_hash == digest))).scalars().first()
                 duplicate = raw is not None or digest in seen_in_request
                 if raw is None and digest not in seen_in_request:
-                    event_id = await self._create(session, record, digest, obs, now)
+                    event_id = await self._create(session, record, digest, obs, now, actor)
                     seen_in_request[digest] = event_id
                 else:
                     event_id = seen_in_request.get(digest)

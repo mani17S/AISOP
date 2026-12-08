@@ -17,6 +17,7 @@ import app.services.multisource_investigation_service as svc
 from app.modules.correlation.demo_data import intrusion_chain
 from app.services import analysis_executor as ex
 from tests.unit.test_multisource_api import (  # noqa: F401  (fixtures and helpers)
+    add_member,
     START,
     Keep,
     ScriptedProvider,
@@ -73,19 +74,20 @@ def _without_time(payload: dict) -> dict:
 async def test_stored_result_status_review_and_export_are_the_same_with_workers_on_and_off(pool, db_session, app_instance, monkeypatch):
     calls = _spy_run_deterministic(monkeypatch)
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="wk")
+    runner, run_by = await add_member(db_session, case, "wkrun")  # ADR-026: the lead approves a run someone else started
     async with Keep(client):
         _workers(monkeypatch, 0)
-        off = await client.post(START.format(cid=case.id), json={}, headers=bearer(token))
+        off = await client.post(START.format(cid=case.id), json={}, headers=bearer(runner))
         assert off.status_code == 201 and calls == []                                    # setting 0: the executor is never used
 
         _workers(monkeypatch, 1)
-        on = await client.post(START.format(cid=case.id), json={"force": True}, headers=bearer(token))
+        on = await client.post(START.format(cid=case.id), json={"force": True}, headers=bearer(runner))
         assert on.status_code == 201 and calls == [1]                                    # setting 1: the worker path was taken
         reused = await client.post(START.format(cid=case.id), json={}, headers=bearer(token))
         assert reused.status_code == 200 and reused.json()["reused"] is True and calls == [1]   # an idempotent repeat never reaches the executor
 
         assert _without_time(on.json()) == _without_time(off.json())
-        assert on.json()["started_by"] == lead.username and on.json()["use_llm"] is False
+        assert on.json()["started_by"] == run_by.username and on.json()["use_llm"] is False
         rows = sorted(await audit_rows(db_session, case.id), key=lambda r: r.created_at)
         assert len(rows) == 2 and rows[0].id != rows[1].id
         assert _without_time(rows[1].details) == _without_time(rows[0].details)           # the stored documents are equal
@@ -126,7 +128,7 @@ async def test_a_failing_analysis_surfaces_exactly_as_it_does_in_process(pool, d
     """An unexpected exception is not a MultiSourceError: in both modes it propagates out of ``start`` as the same exception type."""
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="wkfail")
     async def bad_inputs(self, session, case_id):
-        return None, [], [], []                                                                                  # records None: makes analyze raise TypeError (data-driven, so also in the worker)
+        return None, [], [], [], []                                                                                  # records None: makes analyze raise TypeError (data-driven, so also in the worker)
 
     monkeypatch.setattr(svc.MultiSourceInvestigationService, "_load_inputs", bad_inputs)
     async with Keep(client):

@@ -22,6 +22,7 @@ from app.modules.correlation.demo_data import intrusion_chain
 from app.services.multisource_investigation_service import MultiSourceInvestigationService
 from tests.unit.test_case_synthesis_api import seed_case_with_lead
 from tests.unit.test_multisource_api import (  # noqa: F401  (fixtures and helpers)
+    add_member,
     START,
     Keep,
     anyio_backend,
@@ -231,8 +232,9 @@ async def test_evidence_changed_raises_the_service_exception(db_session, app_ins
 @pytest.mark.anyio
 async def test_stale_flag_and_review_follow_the_light_fingerprint(db_session, app_instance):
     client, token, lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="fpbeh")
+    runner, _ = await add_member(db_session, case, "fpbehrun")  # ADR-026: the lead approves a run someone else started
     async with Keep(client):
-        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 201
+        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(runner))).status_code == 201
         status = (await client.get(STATUS.format(cid=case.id), headers=bearer(token))).json()
         fp, run = status["evidence_fingerprint"], status["investigation_id"]
         assert status["stale_evidence"] is False and status["review"]["state"] == "not_reviewed"
@@ -257,6 +259,7 @@ async def test_stale_flag_and_review_follow_the_light_fingerprint(db_session, ap
 @pytest.mark.anyio
 async def test_start_loads_inputs_once_and_the_checks_use_only_the_light_query(db_session, app_instance, monkeypatch):
     client, token, _lead, case = await setup(db_session, app_instance, intrusion_chain(), prefix="fpcount")
+    runner, _ = await add_member(db_session, case, "fpcountrun")  # ADR-026: the lead approves a run someone else started
     counts = {"rows": 0, "inputs": 0, "light": 0}
     real_rows, real_inputs, real_light = (MultiSourceInvestigationService._load_rows, MultiSourceInvestigationService._load_inputs,
                                           MultiSourceInvestigationService._load_fingerprint_pairs)
@@ -281,7 +284,7 @@ async def test_start_loads_inputs_once_and_the_checks_use_only_the_light_query(d
         counts["rows"] = counts["inputs"] = counts["light"] = 0
 
     async with Keep(client):
-        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 201
+        assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(runner))).status_code == 201
         assert counts == {"rows": 0, "inputs": 1, "light": 1}             # first load for the analysis, light re-check after it
         reset()
         assert (await client.post(START.format(cid=case.id), json={}, headers=bearer(token))).status_code == 200   # reused by fingerprint

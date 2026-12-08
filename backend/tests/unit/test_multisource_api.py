@@ -79,12 +79,33 @@ class ScriptedProvider:
         return LLMResponse(content=json.dumps(payload), model=self.model_name, usage=TokenUsage())
 
 
+def _source_of(record: Any) -> str:
+    if isinstance(record, dict):
+        src = record.get("source")
+        return str(record.get("source_type") or (src.get("system") if isinstance(src, dict) else src) or "")
+    return ""
+
+
 async def ingest(client: httpx.AsyncClient, records: list[Any]) -> dict[str, Any]:
-    """Ingest through the real endpoint; 'auto' lets the adapter registry detect each record's source."""
-    r = await client.post("/api/v1/alerts/ingest", json={"source_type": "auto", "source_identifier": "demo-forwarder",
-                                                         "alerts": records}, headers=MACHINE)
-    assert r.status_code == 200, r.text
-    return r.json()
+    """
+    Ingest through the real endpoint; 'auto' lets the adapter registry detect each record's source. ADR-028: each source is sent with
+    its own sensor key (as separate sensors would), so stored evidence from different sources keeps distinct submitters. Records keep
+    their relative order within a source; the returned body merges the per-source responses (counts summed, lists concatenated).
+    """
+    groups: dict[str, list[Any]] = {}
+    for rec in records:
+        groups.setdefault(_source_of(rec), []).append(rec)
+    merged: dict[str, Any] = {}
+    for i, (_src, recs) in enumerate(groups.items()):
+        r = await client.post("/api/v1/alerts/ingest", json={"source_type": "auto", "source_identifier": "demo-forwarder", "alerts": recs},
+                              headers={"Authorization": f"Bearer sensor-key-{i % 16}-adr028"})
+        assert r.status_code == 200, r.text
+        for k, v in r.json().items():
+            if isinstance(v, bool) or not isinstance(v, (int, list)):
+                merged.setdefault(k, v)
+            else:
+                merged[k] = merged.get(k, type(v)()) + v
+    return merged
 
 
 async def link_all_events(db_session, case: CaseModel, analyst, only_new: bool = True) -> int:
@@ -118,6 +139,15 @@ async def setup(db_session, app_instance, records, *, provider=None, role="analy
         await ingest(client, records)
         await link_all_events(db_session, case, lead)
     return client, token, lead, case
+
+
+async def add_member(db_session, case: CaseModel, prefix: str, *, case_role: str = "investigator", global_role: str = "analyst_tier_2"):
+    """A second analyst on the case. ADR-026: the lead may not approve a run it started, so approval tests start runs with this account."""
+    token, analyst = await seed_analyst_with_token(db_session, prefix=prefix, username=prefix, global_role=global_role)
+    db_session.add(CaseAssignmentModel(id=uuid.uuid4(), case_id=case.id, analyst_id=analyst.id, case_role=case_role,
+                                       assigned_at=datetime.now(timezone.utc)))
+    await db_session.commit()
+    return token, analyst
 
 
 class Keep:
@@ -401,8 +431,8 @@ async def test_llm_path_is_gated_claims_are_verified_and_limited_is_disclosed(db
         inc = body["incidents"][0]
         assert provider.calls == 1 and inc["llm_status"] == "validated" and "[EVIDENCE LIMITATION - system generated]" in provider.prompts[0]
         assert inc["llm"]["claims"][0]["grounding"] == "validated_reference" and inc["llm"]["claims"][0]["category"] == "observed_fact"
-        assert any(g.startswith("EVIDENCE_SUFFICIENCY[suff-v6]=LIMITED") for g in inc["llm"]["uncertainty_and_data_gaps"])
-        assert "EVIDENCE_SUFFICIENCY[suff-v6]=LIMITED" in inc["report_markdown"]
+        assert any(g.startswith("EVIDENCE_SUFFICIENCY[suff-v7]=LIMITED") for g in inc["llm"]["uncertainty_and_data_gaps"])
+        assert "EVIDENCE_SUFFICIENCY[suff-v7]=LIMITED" in inc["report_markdown"]
 
 
 @pytest.mark.anyio
