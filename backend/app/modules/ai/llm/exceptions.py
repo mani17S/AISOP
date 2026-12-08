@@ -65,3 +65,27 @@ class LLMResponseError(LLMError):
         if self.response_body:
             parts.append(f"Body: {self.response_body[:200]}")
         return " | ".join(parts)
+
+
+#: details["reason"] a provider sets when it aborts an answer larger than its cap.
+RESPONSE_TOO_LARGE = "response_too_large"
+
+
+def safe_fallback_reason(exc: BaseException) -> str:
+    """
+    Fixed, analyst-facing reason for a failed model call (it reaches fallback_reason, the summary and the API).
+
+    The exception text can carry a provider response body, an endpoint URL or other provider-controlled text, so it is
+    never copied; callers log a bounded str(exc) server-side only (security review 2026-12-07, P4).
+    """
+    if isinstance(exc, LLMTimeoutError):
+        return "LLM inference timed out (llm_timeout)"
+    if isinstance(exc, LLMConnectionError):
+        return "LLM provider unavailable (llm_unavailable)"
+    if isinstance(exc, LLMDisabledError):
+        return "AI assistance is disabled by configuration (llm_disabled)"
+    if isinstance(exc, LLMError) and exc.details.get("reason") == RESPONSE_TOO_LARGE:
+        return "LLM response too large (llm_response_too_large)"
+    if isinstance(exc, LLMError):
+        return "LLM provider failure (llm_provider_error)"
+    return "Internal inference execution failure (llm_internal_error)"

@@ -34,6 +34,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 #: Upper bound on the characters of a retrieval query that are embedded and re-ranked.
 MAX_QUERY_CHARS: int = 2000
+#: Upper bound on a source_document prefix filter (the column is String(255)); a longer filter matches nothing.
+MAX_SOURCE_FILTER_CHARS: int = 255
+
+
+def _like_prefix(source_filter: str) -> str:
+    """LIKE prefix pattern with the escape character, % and _ escaped, so the filter is a literal prefix (review P5)."""
+    escaped = source_filter.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"{escaped}%"
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -94,6 +102,9 @@ class KnowledgeRetriever:
             stays the cosine similarity, so min_similarity keeps its meaning.
         """
         top_k = request.top_k or self._default_top_k
+        if request.source_document_filter and len(request.source_document_filter) > MAX_SOURCE_FILTER_CHARS:
+            # No stored path is that long (String(255)), so nothing can match; refuse before any embedding call.
+            return []
         wide_k = max(top_k, WIDE_K)
         min_similarity = request.min_similarity
 
@@ -173,7 +184,7 @@ class KnowledgeRetriever:
 
         if source_filter:
             stmt = stmt.where(
-                KnowledgeEmbedding.source_document.like(f"{source_filter}%")
+                KnowledgeEmbedding.source_document.like(_like_prefix(source_filter), escape="\\")
             )
 
         if min_similarity > 0.0:
@@ -220,7 +231,7 @@ class KnowledgeRetriever:
         stmt = select(KnowledgeEmbedding)
         if source_filter:
             stmt = stmt.where(
-                KnowledgeEmbedding.source_document.like(f"{source_filter}%")
+                KnowledgeEmbedding.source_document.like(_like_prefix(source_filter), escape="\\")
             )
 
         records = (await session.execute(stmt)).scalars().all()

@@ -36,6 +36,7 @@ from app.modules.ai.guardrails import (
 )
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.ai.llm.exceptions import (
+    safe_fallback_reason,
     LLMConnectionError,
     LLMError,
     LLMTimeoutError,
@@ -404,20 +405,20 @@ class InvestigationPipelineService:
             try:
                 raw_response = await GatedGenerator.generate(provider_inst, llm_request, assessment, context)
             except LLMTimeoutError as exc:
-                inv_logger.warning("LLM generation timed out", error=str(exc))
-                fallback_reason = f"LLM inference timed out: {exc}"
+                inv_logger.warning("LLM generation timed out", error=str(exc)[:300], error_type=type(exc).__name__)
+                fallback_reason = safe_fallback_reason(exc)
                 break
             except LLMConnectionError as exc:
-                inv_logger.warning("LLM connection failed", error=str(exc))
-                fallback_reason = f"LLM provider unavailable: {exc}"
+                inv_logger.warning("LLM connection failed", error=str(exc)[:300], error_type=type(exc).__name__)
+                fallback_reason = safe_fallback_reason(exc)
                 break
             except LLMError as exc:
-                inv_logger.warning("LLM provider execution error", error=str(exc))
-                fallback_reason = f"LLM provider failure: {exc}"
+                inv_logger.warning("LLM provider execution error", error=str(exc)[:300], error_type=type(exc).__name__)
+                fallback_reason = safe_fallback_reason(exc)
                 break
             except Exception as exc:
-                inv_logger.error("Unexpected error during LLM invocation", error=str(exc))
-                fallback_reason = f"Internal inference execution failure: {exc}"
+                inv_logger.error("Unexpected error during LLM invocation", error=str(exc)[:300], error_type=type(exc).__name__)
+                fallback_reason = safe_fallback_reason(exc)
                 break
 
             if raw_response is None:

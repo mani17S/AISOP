@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 from app.core.logging import redact_sensitive_data
 from app.modules.ai.llm.exceptions import (
+    RESPONSE_TOO_LARGE,
     LLMConnectionError,
     LLMError,
     LLMModelNotFoundError,
@@ -25,6 +26,7 @@ from app.modules.ai.llm.exceptions import (
     LLMTimeoutError,
 )
 from app.modules.ai.llm.protocol import LLMProvider
+from app.modules.ai.response_parser.parser import MAX_RESPONSE_CHARS
 from app.schemas.ai import (
     LLMRequest,
     LLMResponse,
@@ -53,6 +55,37 @@ def _is_transient_network_error(exc: BaseException) -> bool:
     ):
         return True
     return False
+
+
+#: Total wall-clock budget of one generate call is timeout_seconds plus this grace (connect, retries, backoff). httpx timeouts
+#: are per read, so without it an endpoint that drips bytes could hold the shared inference slot indefinitely (security
+#: review 2026-12-07, P3; same rule as openai_compatible).
+DEADLINE_GRACE_SECONDS: float = 10.0
+#: Hard cap on the bytes read from one /api/chat answer; the body is abandoned beyond it. Content is further capped at the
+#: parser's MAX_RESPONSE_CHARS.
+MAX_RESPONSE_BYTES: int = 2 * 1024 * 1024
+
+
+async def _read_bounded(response: httpx.Response) -> httpx.Response:
+    """Read a streamed response up to MAX_RESPONSE_BYTES and return it as an ordinary, fully read response."""
+    declared = response.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_RESPONSE_BYTES:
+        raise _too_large({"max_bytes": MAX_RESPONSE_BYTES})
+    buf = bytearray()
+    async for chunk in response.aiter_bytes():
+        buf.extend(chunk)
+        if len(buf) > MAX_RESPONSE_BYTES:
+            raise _too_large({"max_bytes": MAX_RESPONSE_BYTES})
+    # aiter_bytes already decoded any content-encoding, so only the content type is carried over.
+    headers = {"content-type": response.headers["content-type"]} if "content-type" in response.headers else None
+    return httpx.Response(response.status_code, headers=headers, content=bytes(buf), request=response.request)
+
+
+def _too_large(details: dict[str, Any]) -> LLMResponseError:
+    return LLMResponseError(
+        "The Ollama answer was larger than allowed and was discarded.",
+        details={"reason": RESPONSE_TOO_LARGE, **details},
+    )
 
 
 _GATES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
@@ -200,7 +233,8 @@ class OllamaProvider:
 
         response_data: dict[str, Any] = {}
 
-        try:
+        async def _call() -> Any:
+            data: Any = {}
             retryer = AsyncRetrying(
                 retry=retry_if_exception(_is_transient_network_error),
                 stop=stop_after_attempt(max(1, self._max_retries)),
@@ -211,13 +245,15 @@ class OllamaProvider:
             async for attempt in retryer:
                 with attempt:
                     try:
-                        response = await client.post(
+                        async with client.stream(
+                            "POST",
                             url,
                             json=payload,
                             timeout=httpx.Timeout(self._timeout_seconds, connect=10.0),
-                        )
+                        ) as streamed:
+                            response = await _read_bounded(streamed)
                         response.raise_for_status()
-                        response_data = response.json()
+                        data = response.json()
                     except httpx.HTTPStatusError as exc:
                         if exc.response.status_code == 404:
                             raise LLMModelNotFoundError(
@@ -235,6 +271,10 @@ class OllamaProvider:
                             ) from exc
                         # 5xx status codes trigger retry via _is_transient_network_error
                         raise
+            return data
+
+        try:
+            response_data = await asyncio.wait_for(_call(), timeout=self._timeout_seconds + DEADLINE_GRACE_SECONDS)
 
         except RetryError as exc:
             # All retry attempts exhausted
@@ -254,7 +294,7 @@ class OllamaProvider:
                 f"Ollama inference failed after retries: {last_exc}"
             ) from last_exc
 
-        except httpx.TimeoutException as exc:
+        except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
             raise LLMTimeoutError(
                 f"Ollama inference timed out after {self._timeout_seconds}s at {self._base_url}",
                 details={
@@ -299,6 +339,8 @@ class OllamaProvider:
                 details={"response_keys": list(response_data.keys())},
             )
         content = message_data.get("content", "")
+        if isinstance(content, str) and len(content) > MAX_RESPONSE_CHARS:
+            raise _too_large({"max_chars": MAX_RESPONSE_CHARS})
 
         # Extract token usage and latency metrics
         prompt_tokens = int(response_data.get("prompt_eval_count", 0) or 0)

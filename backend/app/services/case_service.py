@@ -100,6 +100,7 @@ from app.modules.ai.guardrails import (
 )
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.ai.llm.exceptions import (
+    safe_fallback_reason,
     LLMConnectionError,
     LLMError,
     LLMTimeoutError,
@@ -1703,20 +1704,20 @@ class CaseService:
                 try:
                     raw_response = await GatedGenerator.generate(active_llm, llm_request, assessment, context)
                 except LLMTimeoutError as exc:
-                    svc_logger.warning("Case synthesis LLM timeout", error=str(exc))
-                    fallback_reason = f"LLM inference timed out: {exc}"
+                    svc_logger.warning("Case synthesis LLM timeout", error=str(exc)[:300], error_type=type(exc).__name__)
+                    fallback_reason = safe_fallback_reason(exc)
                     break
                 except LLMConnectionError as exc:
-                    svc_logger.warning("Case synthesis LLM connection failed", error=str(exc))
-                    fallback_reason = f"LLM provider unavailable: {exc}"
+                    svc_logger.warning("Case synthesis LLM connection failed", error=str(exc)[:300], error_type=type(exc).__name__)
+                    fallback_reason = safe_fallback_reason(exc)
                     break
                 except LLMError as exc:
-                    svc_logger.warning("Case synthesis LLM provider error", error=str(exc))
-                    fallback_reason = f"LLM provider failure: {exc}"
+                    svc_logger.warning("Case synthesis LLM provider error", error=str(exc)[:300], error_type=type(exc).__name__)
+                    fallback_reason = safe_fallback_reason(exc)
                     break
                 except Exception as exc:
-                    svc_logger.error("Case synthesis unexpected inference error", error=str(exc))
-                    fallback_reason = f"Internal inference execution failure: {exc}"
+                    svc_logger.error("Case synthesis unexpected inference error", error=str(exc)[:300], error_type=type(exc).__name__)
+                    fallback_reason = safe_fallback_reason(exc)
                     break
 
                 if raw_response is None:
