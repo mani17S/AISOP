@@ -32,7 +32,7 @@ from app.services.ingestion_service import IngestionService
 from app.services.multisource_investigation_service import MultiSourceInvestigationService
 
 BACKEND = Path(__file__).resolve().parents[2]
-REVISION = "0007_adr025_grants_adr028_submitter"
+REVISION = "0007_adr025_adr028_provenance"
 MIGRATION = BACKEND / "app" / "db" / "migrations" / "versions" / "20261208_0007_adr025_runtime_grants_adr028_submitter.py"
 
 

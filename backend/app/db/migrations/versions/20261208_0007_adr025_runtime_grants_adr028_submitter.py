@@ -1,6 +1,6 @@
 """ADR-025 step 1 (runtime role append-only on evidence and audit, DB-set row time) and ADR-028 (submitter-bound provenance).
 
-Revision ID: 0007_adr025_grants_adr028_submitter
+Revision ID: 0007_adr025_adr028_provenance
 Revises: 0006_api_key_sightings
 Create Date: 2026-12-08 12:00:00.000000
 
@@ -27,7 +27,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = "0007_adr025_grants_adr028_submitter"
+revision: str = "0007_adr025_adr028_provenance"
 down_revision: Union[str, None] = "0006_api_key_sightings"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

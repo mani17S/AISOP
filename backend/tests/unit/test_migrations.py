@@ -56,7 +56,7 @@ def test_alembic_config_discovery(alembic_config: Config):
 
     heads = script_dir.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0007_adr025_grants_adr028_submitter"
+    assert heads[0] == "0007_adr025_adr028_provenance"
 
 
 def test_target_metadata_tables():
@@ -253,7 +253,7 @@ def test_migration_0005_metadata(alembic_config: Config):
 def test_migration_0006_metadata_and_table(alembic_config: Config, capsys: pytest.CaptureFixture):
     script_dir = ScriptDirectory.from_config(alembic_config)
     rev = script_dir.get_revision("0006_api_key_sightings")
-    assert rev is not None and rev.down_revision == "0005_security_events" and rev.nextrev == {"0007_adr025_grants_adr028_submitter"}
+    assert rev is not None and rev.down_revision == "0005_security_events" and rev.nextrev == {"0007_adr025_adr028_provenance"}
     command.upgrade(alembic_config, "head", sql=True)
     sql = capsys.readouterr().out
     assert "CREATE TABLE api_key_sightings" in sql and "uq_api_key_sightings_prefix_ip" in sql
@@ -464,3 +464,14 @@ def test_offline_sql_creates_the_security_events_table(alembic_config: Config, c
     # nothing that could hold a secret
     for forbidden in ("api_key", "authorization", "request_body", "password"):
         assert forbidden not in sql.split("CREATE TABLE security_events")[1].split(");")[0].lower()
+
+
+def test_every_revision_id_fits_alembic_version_column():
+    """alembic_version.version_num is VARCHAR(32) on PostgreSQL; a longer id fails at upgrade time (found applying 0007)."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "app" / "db" / "migrations"))
+    too_long = [r.revision for r in ScriptDirectory.from_config(cfg).walk_revisions() if len(r.revision) > 32]
+    assert too_long == []
