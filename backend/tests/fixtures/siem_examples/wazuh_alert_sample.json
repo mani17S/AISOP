@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-12-08T13:21:09.442+0000",
+  "rule": {
+    "level": 10,
+    "description": "sshd: brute force trying to get access to the system. Non existent user.",
+    "id": "5712",
+    "mitre": {"id": ["T1110"], "tactic": ["Credential Access"], "technique": ["Brute Force"]},
+    "frequency": 8,
+    "firedtimes": 1,
+    "groups": ["syslog", "sshd", "authentication_failures"]
+  },
+  "agent": {"id": "003", "name": "web-02", "ip": "10.20.8.12"},
+  "manager": {"name": "wazuh-manager-01"},
+  "id": "1765200069.1184533",
+  "full_log": "Dec  8 13:21:09 web-02 sshd[20431]: Invalid user oracle from 203.0.113.91 port 40112",
+  "decoder": {"parent": "sshd", "name": "sshd"},
+  "data": {"srcip": "203.0.113.91", "srcport": "40112", "srcuser": "oracle"},
+  "location": "/var/log/auth.log"
+}

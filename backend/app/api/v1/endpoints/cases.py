@@ -191,6 +191,9 @@ async def list_cases(
     Retrieve a paginated list of security cases for which the authenticated analyst
     holds an active case assignment.
     """
+    if not can_create_case(analyst.global_role):
+        # Deny by default: the ingest (sensor) role has no case-management access, not even an empty list.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient global role permissions.")
     service = CaseService()
     items, total = await service.list_cases_for_analyst(
         session=session,
@@ -224,6 +227,9 @@ async def cases_awaiting_review(
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
+    if not can_create_case(analyst.global_role):
+        # Deny by default: the ingest (sensor) role has no case-management access, not even an empty list.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient global role permissions.")
     return await awaiting_review(session, analyst.analyst_id)
 
 

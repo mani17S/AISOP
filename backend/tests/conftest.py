@@ -85,6 +85,7 @@ def validate_test_database_target(
 
     Pure function: Does NOT connect to PostgreSQL or create database engines.
     """
+    __tracebackhide__ = True  # never let pytest print the connection string (it carries a credential) in a traceback
     if db_url_raw is None:
         db_url_raw = os.getenv("TEST_DATABASE_URL")
 
@@ -183,6 +184,7 @@ def verify_approved_target_identity(url: URL, env: Mapping[str, str] | None = No
     ``aisop_stage7b_verify_disposable``; and the launcher-exported identity (container, image, volume, disposable marker) must be present and
     equal to the approved values. Any missing or mismatching value fails closed. Values are never echoed (only the variable NAME).
     """
+    __tracebackhide__ = True  # never let pytest print the connection string (it carries a credential) in a traceback
     env = os.environ if env is None else env
     if (url.host or "") != APPROVED_PG_HOST:
         raise RuntimeError(f"FAIL-CLOSED: host must be exactly {APPROVED_PG_HOST}.")
@@ -204,6 +206,7 @@ def assert_target_is_marked_disposable(conn_str: str) -> None:
     READ-ONLY database-side check (SELECTs only; never creates or alters anything): the database must exist (no implicit creation), carry the
     disposable-target marker as its database comment, and sit at the single expected Alembic head. Raises RuntimeError otherwise.
     """
+    __tracebackhide__ = True  # never let pytest print the connection string (it carries a credential) in a traceback
     import psycopg
 
     try:
@@ -217,7 +220,7 @@ def assert_target_is_marked_disposable(conn_str: str) -> None:
                 raise RuntimeError("FAIL-CLOSED: alembic_version is missing; the schema must already be at head (tests never migrate).")
             cur.execute("SELECT version_num FROM alembic_version")
             revs = [r[0] for r in cur.fetchall()]
-            if revs != ["0004_p3h2_rbac_case_scoping"]:
+            if revs != ["0008_adr025_audit_hash_chain"]:  # current Alembic head (was 0004, stale since 0005)
                 raise RuntimeError("FAIL-CLOSED: the schema is not at the single expected head revision.")
     except RuntimeError:
         raise
@@ -240,6 +243,7 @@ def ensure_test_database_exists(db_url: str) -> None:
     Stage 7B: despite the historical name this NEVER creates a database. It verifies, read-only, that the approved target already exists,
     carries the disposable-target marker and is at the expected migration head. A missing database is an error, not something to create.
     """
+    __tracebackhide__ = True  # never let pytest print the connection string (it carries a credential) in a traceback
     assert_target_is_marked_disposable(make_url(db_url).render_as_string(hide_password=False).replace("+psycopg", "").replace("+asyncpg", ""))
 
 

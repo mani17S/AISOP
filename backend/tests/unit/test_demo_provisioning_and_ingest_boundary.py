@@ -314,6 +314,11 @@ class TestBoundaryEnforcement:
             )
             assert r_case.status_code == status.HTTP_403_FORBIDDEN
 
+            # 4. viva_sensor cannot list cases or the review queue (deny by default, not an empty 200)
+            for path in ("/api/v1/cases", "/api/v1/cases/awaiting-review"):
+                r_list = await client.get(path, headers={"X-API-Key": sensor_token})
+                assert r_list.status_code == status.HTTP_403_FORBIDDEN, path
+
     async def test_analyst_can_access_triage_and_create_cases(self, boundary_app: FastAPI, db_session):
         results = await provision_identities(db_session, env="live")
         analyst_token = next(r["raw_token"] for r in results if r["username"] == "viva_analyst")

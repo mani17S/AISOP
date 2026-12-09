@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | ADR-025 |
-| **Status** | **APPROVED** (owner, 2026-12-08; implementation in progress) |
+| **Status** | **APPROVED** (owner, 2026-12-08; steps 1 and 2 implemented, see Implementation notes) |
 | **Date Proposed** | 2026-12-08 |
 | **Raised by** | Security audit 2026-12-07 (`D:\AISOP-Backups\AISOP_Dev_Logs\security_audit_20261207\`): AS-01, AS-02 (source findings C-01, C-07, B-06, A-16, E-14) |
 | **Relates to** | ADR-010 (audit-row persistence), ADR-023 (personal data in the audit log, Option A approved; its recommendation 5 says the privacy decision comes before any chain), ADR-015 (signed approvals, PROPOSED) |
@@ -68,3 +68,9 @@ Do not claim "tamper-proof" or "blockchain"; claim "append-only for the runtime 
 
 ## Decision
 **Approved** by the Project Owner on 2026-12-08: implement the recommendation in this ADR. Migration explicitly authorised by the owner on 2026-12-08 (local PostgreSQL, backup first).
+
+## Implementation notes
+- **Step 1 (2026-12-08, migration `0007_adr025_adr028_provenance`):** options (a) and (b). `aisop_app` has `SELECT, INSERT` only on `raw_evidence`, `normalized_events` and `case_audit_events`. `created_at` and `ingested_at` are set by a BEFORE INSERT trigger (`clock_timestamp()`).
+- **Step 2 (2026-12-09, migration `0008_adr025_audit_hash_chain`, owner-approved including the migration):** options (c) and (e). Nullable `chain_seq` (unique), `prev_hash` and `row_hash` on `case_audit_events`, filled by the BEFORE INSERT trigger `trg_case_audit_events_zz_hash_chain`. It fires after the server-time trigger, in name order. Verifier: `backend/app/services/audit_chain.py`, `scripts/verify_audit_chain.ps1` and `GET /api/v1/security/audit-chain` (security admin). Anchors: `scripts/anchor_audit_chain.ps1` writes to `D:\AISOP-Backups\audit_anchors\anchors.log`. Formula, operation and residual risk: `docs/07_Security/Audit_Hash_Chain.md`.
+- **Deviations from the option text above, set by the owner's step-2 instruction:** (1) one **global** chain serialised by a transaction-level advisory lock, instead of per-case chains with `SELECT ... FOR UPDATE` on `cases`; (2) genesis `prev_hash` = 64 zeros, with no genesis anchor over pre-existing rows. Older rows are reported as "pre-chain" and protected only by step 1 and backups. (3) The hash also covers `chain_seq` and `actor_username`, and length-prefixes every field. As the ADR proposed, the hash covers the SHA-256 of `details` (ADR-023), never the clear text.
+- **Not adopted:** option (d) (HMAC), as recommended. A writer with INSERT can still append valid-looking rows. The database owner can still disable triggers; that is detected only against an anchor recorded earlier.

@@ -1,0 +1,19 @@
+{
+  "source_type": "generic_siem",
+  "source_identifier": "splunk-es-prod",
+  "alerts": [
+    {
+      "search_name": "Access - Excessive Failed Logins - Rule",
+      "rule_name": "Excessive Failed Logins",
+      "rule_id": "splunk-es-access-0042",
+      "provider": "Splunk Enterprise Security",
+      "urgency": "high",
+      "timestamp": "2026-12-08T09:14:22+00:00",
+      "host": "fin-ws-017",
+      "user": "j.doe",
+      "src_ip": "203.0.113.45",
+      "dest_ip": "10.20.4.17",
+      "description": "57 failed logons for j.doe from 203.0.113.45 within 10 minutes"
+    }
+  ]
+}

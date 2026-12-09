@@ -25,7 +25,7 @@ from app.models.evidence import NormalizedEventModel, RawEvidence
 from tests import conftest as C
 
 TESTS = Path(__file__).resolve().parents[1]
-HEAD = "0004_p3h2_rbac_case_scoping"
+HEAD = "0008_adr025_audit_hash_chain"  # must equal the head pinned in conftest.assert_target_is_marked_disposable
 
 
 # ---------------------------------------------------------------- fake psycopg: records SQL, returns scripted answers

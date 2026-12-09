@@ -1,0 +1,28 @@
+{
+  "source_type": "firewall_ids",
+  "source_identifier": "suricata-dmz-01",
+  "alerts": [
+    {
+      "timestamp": "2026-12-08T11:47:03.214512+0000",
+      "flow_id": 1290387461523311,
+      "in_iface": "eth1",
+      "event_type": "alert",
+      "src_ip": "10.20.4.17",
+      "src_port": 49822,
+      "dest_ip": "198.51.100.77",
+      "dest_port": 443,
+      "proto": "TCP",
+      "app_proto": "tls",
+      "alert": {
+        "action": "allowed",
+        "gid": 1,
+        "signature_id": 2027757,
+        "rev": 3,
+        "signature": "ET MALWARE Observed Cobalt Strike Beacon TLS Certificate",
+        "category": "A Network Trojan was detected",
+        "severity": 1,
+        "metadata": {"mitre_technique_id": ["T1071"]}
+      }
+    }
+  ]
+}

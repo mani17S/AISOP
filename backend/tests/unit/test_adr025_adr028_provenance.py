@@ -47,9 +47,9 @@ def _alembic() -> Config:
     return Config(str(ini if ini.exists() else BACKEND.parent / "alembic.ini"))
 
 
-def test_migration_is_the_single_head_chained_on_0006():
+def test_migration_is_chained_on_0006_and_followed_by_0008():
     script = ScriptDirectory.from_config(_alembic())
-    assert script.get_heads() == [REVISION]
+    assert script.get_heads() == ["0008_adr025_audit_hash_chain"]  # ADR-025 step 2 (2026-12-09) follows 0007; 0007 itself is unchanged
     rev = script.get_revision(REVISION)
     assert rev.down_revision == "0006_api_key_sightings"
 
@@ -70,13 +70,13 @@ def test_migration_module_imports_and_has_upgrade_and_downgrade():
 def test_offline_sql_has_triggers_grants_and_columns(capsys):
     from alembic import command
 
-    command.upgrade(_alembic(), "0006_api_key_sightings:head", sql=True)
+    command.upgrade(_alembic(), "0006_api_key_sightings:0007_adr025_adr028_provenance", sql=True)
     sql = capsys.readouterr().out
     for needle in ("submitted_by_client_id", "submitted_by_label", "submission_path", "ix_raw_evidence_submitted_by_client_id",
                    "ON DELETE RESTRICT", "trg_case_audit_events_server_time", "trg_raw_evidence_server_time", "clock_timestamp()",
                    "GRANT SELECT, INSERT ON raw_evidence, normalized_events, case_audit_events TO aisop_app"):
         assert needle in sql, needle
-    # step 1 only: no hash chain yet (ADR-025 steps 2-3 are not in this revision)
+    # step 1 only: the hash chain is revision 0008, not this one
     assert "prev_hash" not in sql and "row_hash" not in sql
 
 

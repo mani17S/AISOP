@@ -1,0 +1,19 @@
+{
+  "source_type": "generic_siem",
+  "source_identifier": "splunk-es-prod",
+  "alerts": [
+    {
+      "sid": "scheduler__admin__search__RMD5a1b2c3d4_at_1765185262_1234",
+      "search_name": "Access - Excessive Failed Logins - Rule",
+      "app": "SplunkEnterpriseSecuritySuite",
+      "owner": "admin",
+      "results_link": "https://splunk.corp.example/app/search/search?q=%7Cloadjob%20scheduler__admin",
+      "result": {
+        "_time": "1765185262",
+        "src": "203.0.113.45",
+        "user": "j.doe",
+        "count": "57"
+      }
+    }
+  ]
+}

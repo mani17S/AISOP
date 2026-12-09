@@ -313,6 +313,12 @@ class CaseAuditEventModel(Base, UUIDPrimaryKeyMixin):
         server_default=func.now(),
         index=True,
     )
+    # ADR-025 step 2: tamper-evident hash chain. On PostgreSQL a BEFORE INSERT trigger (migration 0008) sets all three and overwrites
+    # any value the application sends; rows written before that migration (and every row on SQLite) keep NULL ("pre-chain").
+    # Canonical formula and verifier: app/services/audit_chain.py.
+    chain_seq: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    row_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         Index(
@@ -320,6 +326,7 @@ class CaseAuditEventModel(Base, UUIDPrimaryKeyMixin):
             "case_id",
             "created_at",
         ),
+        Index("uq_case_audit_events_chain_seq", "chain_seq", unique=True),
     )
 
     # Relationships
