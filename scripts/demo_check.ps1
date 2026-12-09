@@ -22,7 +22,15 @@ $pidFile = "$LogDir\supervisor_$Port.pid"
 
 if ($Stop) {
   if (Test-Path $pidFile) { $sp = [int](Get-Content $pidFile); Stop-Process -Id $sp -Force -ErrorAction SilentlyContinue; Remove-Item $pidFile -ErrorAction SilentlyContinue }
-  Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+  # Wait until the port is really free: a backend that is still shutting down kept answering /health, so a following -Start
+  # saw "running" and launched no supervisor (seen 2026-12-09 with deploy_local.ps1 -Restart).
+  for ($i = 0; $i -lt 30; $i++) {
+    $l = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    if ($l.Count -eq 0) { break }
+    $l | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+    Start-Sleep 1
+  }
+  if (@(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue).Count -gt 0) { "WARNING: port $Port is still in use after 30 s" }
   "Stopped supervisor and backend on :$Port"; return
 }
 
