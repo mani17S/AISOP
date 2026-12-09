@@ -1,5 +1,7 @@
 # AISOP Hosting Plan, zero cost (PROPOSED, nothing deployed)
 
+> **Owner decision 2026-12-09: local-only deployment.** AISOP runs on the analyst's own machine (`scripts/deploy_local.ps1`, https://127.0.0.1:8443, every port bound to 127.0.0.1) for privacy and no public access. Public hosting is not pursued. The Render web service never deployed successfully, and the free Render database expires on 2026-12-22. This plan is kept as a historical record only.
+
 Status: PROPOSED. Revised 2026-11-19 for a student budget of zero and no dependence on a personal laptop being on.
 Nothing has been registered, signed up for or published. Facts come from vendor pages fetched on 2026-11-19 and the free-for-dev list.
 
