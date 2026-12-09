@@ -62,7 +62,7 @@ def _message_expr(node: ast.Call):
 def test_inventory_is_stable_and_counted():
     names = [_call_name(n) for _, n in _sites()]
     # Reported numbers in the Phase 2.3 matrix; a change here means the matrix must be updated on purpose.
-    assert names.count("HTTPException") + names.count("CodedHTTPException") + names.count("ApiError") + names.count("StructuredHttpError") == 117  # 109 + synthesis evidence limit, ingest assignment, ingest case access, unapproved model (2026-11-28) + ADR-026 SELF_APPROVAL_REFUSED (2026-12-08) + ADR-025 audit-chain 403 + ingest denied on two case lists (2026-12-09)
+    assert names.count("HTTPException") + names.count("CodedHTTPException") + names.count("ApiError") + names.count("StructuredHttpError") == 118  # 109 + synthesis evidence limit, ingest assignment, ingest case access, unapproved model (2026-11-28) + ADR-026 SELF_APPROVAL_REFUSED (2026-12-08) + ADR-025 audit-chain 403 + ingest denied on two case lists (2026-12-09) + Assurance API human-role 403 (2026-12-09)
     assert names.count("StructuredHttpError") == 1
 
 

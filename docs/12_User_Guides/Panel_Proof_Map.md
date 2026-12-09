@@ -34,6 +34,21 @@ pwsh -File D:\AISOP\scripts\panel_proof.ps1 -Only P11  # one proof
 | P15 | Static scan of `backend/app`: no shell or process calls, no block/isolate/disable/quarantine/deploy functions or routes; outbound HTTP only in allow-listed modules; playbooks are Markdown only |
 | P16 | Read-only, no case created: the seeded Demo 1A (whole invoice chain via the analyst key) is LIMITED with `SAME_SUBMITTER_ONLY`; Demo 1B (same chain, e-mail and network alerts via the sensor key) is SUFFICIENT. Needs `scripts\seed_panel_demo.ps1` run once first (creates 2 cases) |
 
+## In the web app: the Assurance page (2026-12-09)
+
+Open `https://127.0.0.1:8443/` with the analyst, lead or security-admin key and choose **Assurance** in the top navigation. Everything on it is computed by the running server at request time or read from a committed result file (file name and SHA-256 shown). The sensor key is refused (403). No case is created and nothing is written.
+
+| Panel challenge (question ids) | Show on the Assurance page |
+|---|---|
+| "No novelty", "expert system plus an LLM", "copy of a SIEM" (A5, A12, B1, B2, C4, C11) | **How a verdict is decided** → press **Run the gate now**. The real gate (`suff-v7`) judges 7 fixed synthetic scenarios in about 25 ms: independent sources SUFFICIENT; the same evidence from one submitter LIMITED `SAME_SUBMITTER_ONLY`; 1 record plus 3 relayed copies LIMITED `DUPLICATE_EVIDENCE_COLLAPSED`; conflicting outcome LIMITED `CONTRADICTORY_EVIDENCE:outcome`; threat intel adds an enrichment but leaves the assessment identical; an analyst note does not corroborate; nothing relevant INSUFFICIENT |
+| "No research", "no baseline" (B4, B5, B8, B11) | **What was measured**: gate vs naive baselines vs plain LLM on 67 development cases (false SUFFICIENT 10/65 vs 27/65, 22/65, 65/65, 14/65), and the AI-annotation comparison tagged **Exploratory** (not human inter-rater reliability) |
+| "One failure breaks it", "LLM down" (A6, A8, C2) | **AI model status**: provider, model, reachable, and that verdicts do not need the model. Stop Ollama and reload: reachable turns false, the gate still runs |
+| "SOAR", "it will shut down our business" (A18, D1) | **What AISOP will not do**: live scan of the backend: 0 shell calls, 0 containment or deploy functions, 0 such routes, 0 executable playbooks, outbound HTTP only in allow-listed modules |
+| "Who guards the guard", "is it secure" (A11, A13, C5, C9) | **Controls in force** (from live settings: key required, lockout, body limits, cases per hour, self-approval refused (executed check), export needs approval, link budget, hosted model refused) and the role-by-permission table computed from the RBAC code. Audit hash chain status (security admin): `intact` |
+| "What are your limits" (A17, B6, B12, C1, C6, C18) | **Known limits**: 9 items, each with its document |
+
+Combine with the case workspace (Demo 1A / 1B, approval and export) for the end-to-end workflow.
+
 Legend for the **Type** column: **LIVE** = proof id or UI path on the running deployment; **TEST** = a test command (run from `D:\AISOP`, prefix `.venv\Scripts\python.exe -m pytest -q`); **FILE** = open a file and point; **DOC/RESULT** = can only be answered from saved documents or evaluation results (the exact file is named). Paths are repository-relative unless they start with a drive letter.
 
 ## Seeded panel demo cases (Demo 1A / Demo 1B)

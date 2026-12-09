@@ -300,6 +300,35 @@ async def _probe_database(
     }, True
 
 
+async def probe_llm_provider(settings: Any) -> dict[str, Any]:
+    """
+    The readiness probe of the configured LLM provider (also used by the Assurance API). With AI disabled it makes NO provider call.
+    The provider's own health() bounds the request (Ollama: at most 5 s, 2 s to connect). Status: healthy | degraded | unavailable |
+    disabled | error. The ``detail`` text may name infrastructure; callers on authenticated routes must not echo it.
+    """
+    if not settings.LLM_ENABLED:
+        # AI disabled by configuration: report it, make NO provider/model call, and do not degrade readiness.
+        return {"status": "disabled", "provider": "none", "detail": "AI assistance is disabled by configuration"}
+    try:
+        provider = get_llm_provider(settings)
+        health = await provider.health()
+        check: dict[str, Any] = {
+            "status": health.status,          # "healthy" | "degraded" | "unavailable"
+            "provider": health.provider,
+            "model": health.model,
+            "latency_ms": health.latency_ms,
+        }
+        if health.error:
+            check["detail"] = health.error
+        return check
+    except Exception as exc:
+        logger.error("Readiness check: LLM provider probe error", error=type(exc).__name__)
+        return {
+            "status": "error",
+            "detail": "LLM provider probe failed",
+        }
+
+
 @router.get("/health", summary="Liveness check")
 async def get_health() -> dict[str, Any]:
     """Returns immediately if the process is running."""
@@ -335,30 +364,9 @@ async def get_readiness(
         all_ok = False
 
     # ── LLM provider probe ────────────────────────────────────────────────
-    if not settings.LLM_ENABLED:
-        # AI disabled by configuration: report it, make NO provider/model call, and do not degrade readiness.
-        checks["llm_provider"] = {"status": "disabled", "provider": "none", "detail": "AI assistance is disabled by configuration"}
-    else:
-        try:
-            provider = get_llm_provider(settings)
-            health = await provider.health()
-            checks["llm_provider"] = {
-                "status": health.status,          # "healthy" | "degraded" | "unavailable"
-                "provider": health.provider,
-                "model": health.model,
-                "latency_ms": health.latency_ms,
-            }
-            if health.status == "unavailable":
-                all_ok = False
-            if health.error:
-                checks["llm_provider"]["detail"] = health.error
-        except Exception as exc:
-            logger.error("Readiness check: LLM provider probe error", error=type(exc).__name__)
-            checks["llm_provider"] = {
-                "status": "error",
-                "detail": "LLM provider probe failed",
-            }
-            all_ok = False
+    checks["llm_provider"] = await probe_llm_provider(settings)
+    if checks["llm_provider"]["status"] in ("unavailable", "error"):
+        all_ok = False
 
     response: dict[str, Any] = {
         "status": "ok" if all_ok else "degraded",

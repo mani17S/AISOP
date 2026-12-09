@@ -14,6 +14,7 @@ import { Cases } from './pages/Cases';
 import { Evidence } from './pages/Evidence';
 import { Reports } from './pages/Reports';
 import { Security } from './pages/Security';
+import { Assurance } from './pages/Assurance';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PrivacyPolicy, TermsOfService } from './pages/Legal';
 import { Landing } from './pages/Landing';
@@ -82,6 +83,7 @@ const ShellBody: React.FC = () => {
             {apiKey && currentTab === 'evidence' && <Evidence />}
             {apiKey && currentTab === 'reports' && <Reports initialCaseId={selectedCaseIdForReport} />}
             {apiKey && currentTab === 'security' && <Security />}
+            {apiKey && currentTab === 'assurance' && <Assurance />}
           </ErrorBoundary>
         </main>
 

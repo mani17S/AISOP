@@ -42,7 +42,14 @@ export const mergeCaseVerdict = (prev: CaseResponse | null, next: CaseResponse):
 
 const PARTIAL_NOTE = 'Covers only the incidents stored with the run';
 
-export const VerdictBadge: React.FC<{ item: Pick<CaseResponse, 'sufficiency_verdict' | 'sufficiency_rule_version' | 'sufficiency_assessed_at' | 'sufficiency_incidents_truncated'> }> = ({ item }) => {
+/**
+ * `title` replaces the hover text, for places where the verdict is not a case's last investigation (the Assurance page's fixed
+ * gate scenarios). The visible word, glyph and accessible name are unchanged.
+ */
+export const VerdictBadge: React.FC<{
+  item: Pick<CaseResponse, 'sufficiency_verdict' | 'sufficiency_rule_version' | 'sufficiency_assessed_at' | 'sufficiency_incidents_truncated'>;
+  title?: string;
+}> = ({ item, title }) => {
   const verdict = item.sufficiency_verdict;
   if (!isVerdict(verdict)) {
     return (
@@ -65,7 +72,7 @@ export const VerdictBadge: React.FC<{ item: Pick<CaseResponse, 'sufficiency_verd
   return (
     <span
       className={`verdict-badge verdict-badge--${verdict}`}
-      title={parts.join(' ')}
+      title={title ?? parts.join(' ')}
       aria-label={`Evidence sufficiency: ${text}${partial ? `. ${PARTIAL_NOTE}` : ''}`}
     >
       <span className="verdict-glyph" aria-hidden="true" />

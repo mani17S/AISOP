@@ -3656,3 +3656,433 @@ body {
 .awaiting-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .awaiting-title { font-size: 13px; color: var(--text-primary); }
 .awaiting-meta { font-size: 12px; color: var(--text-secondary); }
+
+/* ── Assurance page (2026-12-09): how a verdict is decided, controls, measured results, limits ─────────────────
+   Ledger tables and plain facts; no new colours. Status differs by shape and word (constitution A4), never by colour alone. */
+
+.asr-generated {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asr-block {
+  margin-top: var(--space-6, 32px);
+  padding-top: var(--space-5, 24px);
+  border-top: 1px solid var(--line-hairline, var(--border-subtle));
+}
+
+.asr-block:first-of-type {
+  margin-top: var(--space-4, 16px);
+}
+
+.asr-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px) var(--space-4, 16px);
+  margin-bottom: var(--space-3, 12px);
+}
+
+.asr-h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.asr-h3 {
+  margin: var(--space-5, 24px) 0 var(--space-2, 8px);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.asr-head .asr-h3 {
+  margin: 0;
+}
+
+.asr-prov {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.asr-lede,
+.asr-note {
+  margin: var(--space-2, 8px) 0 var(--space-3, 12px);
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.asr-statement {
+  margin: var(--space-2, 8px) 0 var(--space-3, 12px);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.asr-empty {
+  margin: var(--space-2, 8px) 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.asr-muted {
+  color: var(--text-secondary);
+}
+
+.asr-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.asr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px) var(--space-6, 32px);
+  margin: 0 0 var(--space-3, 12px);
+}
+
+.asr-facts dt,
+.asr-stats dt {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asr-facts dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+/* Gate run */
+.asr-run {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px) var(--space-4, 16px);
+  margin: var(--space-3, 12px) 0 var(--space-4, 16px);
+}
+
+.asr-run-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.asr-contrast {
+  margin: 0 0 var(--space-4, 16px);
+  padding: var(--space-4, 16px);
+  background: var(--surface-1, var(--bg-card));
+  border: 1px solid var(--line-default, var(--border-color));
+  border-radius: var(--radius-container, 8px);
+}
+
+.asr-contrast .asr-h3 {
+  margin: 0 0 var(--space-3, 12px);
+}
+
+.asr-contrast-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4, 16px);
+}
+
+.asr-contrast-item {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2, 8px);
+}
+
+.asr-contrast-item + .asr-contrast-item {
+  padding-left: var(--space-4, 16px);
+  border-left: 1px solid var(--line-hairline, var(--border-subtle));
+}
+
+.asr-contrast-title {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.asr-contrast-item .verdict-badge {
+  font-size: 16px;
+}
+
+.asr-contrast-why {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.asr-table-wrap {
+  margin-top: var(--space-2, 8px);
+}
+
+.asr-table th[scope='row'] {
+  font-weight: 500;
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.asr-table td,
+.asr-table th {
+  vertical-align: top;
+  font-size: 13px;
+}
+
+.asr-scenario-title {
+  display: block;
+}
+
+.asr-scenario-setup {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.asr-codes,
+.asr-paths {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.asr-codes li {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.asr-paths li {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.asr-path {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.asr-shows {
+  min-width: 220px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.asr-compare {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asr-match,
+.asr-perm-yes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.asr-mismatch {
+  color: var(--severity-critical-text);
+  font-weight: 500;
+}
+
+.asr-perm-no {
+  color: var(--text-secondary);
+}
+
+.asr-matrix td {
+  white-space: nowrap;
+}
+
+.asr-details {
+  margin-top: var(--space-4, 16px);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.asr-details summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+
+.asr-glossary {
+  display: grid;
+  gap: var(--space-2, 8px);
+  margin: var(--space-3, 12px) 0 0;
+}
+
+.asr-glossary > div {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) 1fr;
+  gap: var(--space-3, 12px);
+}
+
+.asr-glossary dt {
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.asr-glossary dd {
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* No-automation figures: number and label, one row, no decoration */
+.asr-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-4, 16px);
+  margin: var(--space-3, 12px) 0;
+  padding: var(--space-3, 12px) 0;
+  border-top: 1px solid var(--line-hairline, var(--border-subtle));
+  border-bottom: 1px solid var(--line-hairline, var(--border-subtle));
+}
+
+.asr-stats dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+/* Evaluation entries: the status word carries the meaning; the glyph shape repeats it */
+.asr-eval {
+  margin-top: var(--space-5, 24px);
+}
+
+.asr-eval-exploratory {
+  padding-top: var(--space-3, 12px);
+  border-top: 1px dashed var(--line-strong, var(--border-color));
+}
+
+.asr-eval-caveat {
+  margin: var(--space-2, 8px) 0 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.asr-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.asr-status-glyph {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-primary);
+}
+
+.asr-status-measured .asr-status-glyph {
+  background: var(--text-primary);
+}
+
+.asr-status-exploratory .asr-status-glyph {
+  border-style: dashed;
+}
+
+.asr-status-unavailable,
+.asr-status-unknown {
+  color: var(--text-secondary);
+}
+
+.asr-status-unavailable .asr-status-glyph,
+.asr-status-unknown .asr-status-glyph {
+  border-color: var(--text-secondary);
+}
+
+.asr-hash {
+  margin: var(--space-2, 8px) 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.asr-hash .font-mono {
+  color: var(--text-secondary);
+}
+
+.asr-limits {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: var(--space-2, 8px);
+  max-width: 88ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.asr-limits .asr-path {
+  display: block;
+  color: var(--text-muted);
+}
+
+@media (max-width: 767px) {
+  .asr-gate-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .asr-gate-table,
+  .asr-gate-table tbody,
+  .asr-gate-table tr,
+  .asr-gate-table th,
+  .asr-gate-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .asr-gate-table tr {
+    padding: var(--space-3, 12px) 0;
+    border-bottom: 1px solid var(--line-hairline, var(--border-subtle));
+  }
+
+  .asr-gate-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .asr-contrast-item + .asr-contrast-item {
+    padding-left: 0;
+    padding-top: var(--space-3, 12px);
+    border-left: none;
+    border-top: 1px solid var(--line-hairline, var(--border-subtle));
+  }
+
+  .asr-glossary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .asr-status-glyph { border-width: 2px; }
+}

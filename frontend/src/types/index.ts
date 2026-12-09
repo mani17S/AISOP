@@ -982,3 +982,90 @@ export interface AwaitingReviewItem {
   verdict: string | null;
   investigated_at: string | null;
 }
+
+// ── Assurance page (GET /api/v1/assurance, GET /api/v1/assurance/gate-check) ──────────────────────────────────
+// Every field is optional or nullable on purpose: the page must render whatever subset the server sends and label the rest
+// "Unavailable" instead of inventing a value.
+
+export interface AssuranceReasonCode {
+  code?: string | null;
+  meaning?: string | null;
+}
+
+export interface AssuranceControl {
+  id?: string | null;
+  name?: string | null;
+  value?: string | number | boolean | null;
+  source?: string | null;
+}
+
+export interface AssuranceRole {
+  role?: string | null;
+  permissions?: Record<string, boolean | null> | null;
+}
+
+export interface AssuranceAuditChain {
+  visible?: boolean | null;
+  status?: string | null;
+  chained_rows?: number | null;
+  pre_chain_rows?: number | null;
+  first_break?: string | number | null;
+}
+
+export interface AssuranceNoAutomation {
+  modules_scanned?: number | null;
+  shell_calls?: number | null;
+  action_functions?: number | null;
+  action_routes?: number | null;
+  outbound_http_modules?: string[] | null;
+  playbooks_markdown?: number | null;
+  playbooks_executable?: number | null;
+}
+
+export interface AssuranceEvaluation {
+  id?: string | null;
+  title?: string | null;
+  status?: 'measured' | 'exploratory' | 'unavailable' | string | null;
+  source_file?: string | null;
+  sha256?: string | null;
+  date?: string | null;
+  columns?: string[] | null;
+  rows?: Array<Array<string | number | boolean | null>> | null;
+  note?: string | null;
+}
+
+export interface AssuranceLimit {
+  text?: string | null;
+  doc?: string | null;
+}
+
+export interface AssuranceOverview {
+  generated_at?: string | null;
+  gate?: { rule_version?: string | null; llm_required?: boolean | null; reason_codes?: AssuranceReasonCode[] | null } | null;
+  llm?: { provider?: string | null; model?: string | null; reachable?: boolean | null; fallback?: string | null } | null;
+  controls?: AssuranceControl[] | null;
+  roles?: AssuranceRole[] | null;
+  audit_chain?: AssuranceAuditChain | null;
+  no_automation?: AssuranceNoAutomation | null;
+  evaluation?: AssuranceEvaluation[] | null;
+  limits?: AssuranceLimit[] | null;
+}
+
+export interface GateCheckScenario {
+  id?: string | null;
+  title?: string | null;
+  setup?: string | null;
+  verdict?: 'SUFFICIENT' | 'LIMITED' | 'INSUFFICIENT' | string | null;
+  reason_codes?: string[] | null;
+  expected_verdict?: string | null;
+  matches_expected?: boolean | null;
+  what_it_shows?: string | null;
+  compared_with?: string | null;
+}
+
+export interface GateCheckResult {
+  rule_version?: string | null;
+  ran_at?: string | null;
+  duration_ms?: number | null;
+  scenarios?: GateCheckScenario[] | null;
+}

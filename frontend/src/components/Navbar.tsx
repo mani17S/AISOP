@@ -132,6 +132,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
           >
             Reports
           </button>
+          <button
+            className={`nav-item ${currentTab === 'assurance' ? 'active' : ''}`}
+            aria-current={currentTab === 'assurance' ? 'page' : undefined}
+            onClick={() => onSelectTab('assurance')}
+          >
+            Assurance
+          </button>
           {globalRole === 'security_admin' && (
             <button
               className={`nav-item ${currentTab === 'security' ? 'active' : ''}`}

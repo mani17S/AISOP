@@ -17,3 +17,10 @@ This is presentation only. Authorisation is still decided by the server on every
 ## Audit chain verification (2026-12-09, ADR-025 step 2)
 
 `GET /api/v1/security/audit-chain` is limited to `security_admin`, like the Security page: other roles and legacy machine keys get 403, and a request with no key gets 401. It returns only counts, the chain head and the first break, never audit payload contents. Design, formula, anchors and residual risk: [Audit_Hash_Chain.md](Audit_Hash_Chain.md).
+
+## Assurance API (2026-12-09)
+
+`GET /api/v1/assurance` and `GET /api/v1/assurance/gate-check` are read-only and open to the human roles `analyst_tier_1`, `analyst_tier_2` and `security_admin`. The `ingest` role and legacy machine keys get 403 ("Insufficient global role permissions."); a request with no key gets 401. Neither route writes to the database or reads case contents.
+
+- `GET /assurance` returns facts computed from the running code at request time: the gate rule version and reason codes, the LLM provider status (from the readiness probe; its free-text detail is never returned), security controls read from live settings and constants, the permission table computed by calling the `app.core.rbac` predicates for each global role, a static no-automation scan of `backend/app` (the panel proof P15 checks), committed evaluation result files with their SHA-256, and documented limits. The audit-chain verdict (the same verifier as `GET /security/audit-chain`) is filled only for `security_admin`; other roles get `visible: false` and nulls. No key, key hash, database URL or internal host name is returned.
+- `GET /assurance/gate-check` runs the real `evaluate_sufficiency` on fixed synthetic in-memory scenarios (no database, no LLM) and returns each verdict and reason codes with the expected result.

@@ -28,6 +28,8 @@ import {
   HealthResponse,
   MeResponse,
   SecurityOverview,
+  AssuranceOverview,
+  GateCheckResult,
   InvestigationReportBundle,
   InvestigationValidationResult,
   DomainImportResult,
@@ -183,6 +185,16 @@ class ApiClient {
   /** Security admin only: suspicious requests the server observed in the last `hours` hours (1 to 168). */
   public async getSecurityOverview(hours: number, signal?: AbortSignal): Promise<SecurityOverview> {
     return this.request<SecurityOverview>(`/api/v1/security/overview?hours=${encodeURIComponent(String(hours))}`, { signal });
+  }
+
+  /** How verdicts are decided, the controls in force, what was measured and the known limits. Human roles only. */
+  public async getAssurance(signal?: AbortSignal): Promise<AssuranceOverview> {
+    return this.request<AssuranceOverview>('/api/v1/assurance', { signal });
+  }
+
+  /** Runs the evidence-sufficiency gate on its fixed scenarios now and returns each verdict. Read only. */
+  public async runAssuranceGateCheck(signal?: AbortSignal): Promise<GateCheckResult> {
+    return this.request<GateCheckResult>('/api/v1/assurance/gate-check', { signal });
   }
 
   // ── Evidence & Telemetry ─────────────────────────────────────────────────
