@@ -1,0 +1,181 @@
+{
+  "status": "EXPLORATORY: AI-generated annotations compared with the owner's labels and the gate; NOT human inter-rater reliability",
+  "split": "dev",
+  "cases": 67,
+  "gate_rule_version": "suff-v7",
+  "gate_check": {
+    "baseline_summary": "datasets/sufficiency_eval/results/plain_llm_baseline_2026-12-09/summary.json",
+    "prediction_distribution": {
+      "LIMITED": 52,
+      "SUFFICIENT": 11,
+      "INSUFFICIENT": 4
+    },
+    "confusion_vs_owner_matches": true
+  },
+  "inputs_sha256": {
+    "owner": {
+      "path": "datasets/sufficiency_eval/dev/labels.json",
+      "sha256": "80d3205c3eb6c5f60272d49b79f477774b38b26e2bc363fd3d419be2a333f1b1"
+    },
+    "ai_claude_17": {
+      "path": "datasets/sufficiency_eval/dev/labels.reviewer2.json",
+      "sha256": "ca1c21632266e529b274e2f6570fb113a5b1820b19768c480dc7ebbd30966f77"
+    },
+    "ai_gpt6_67": {
+      "path": "datasets/sufficiency_eval/dev/annotations/ai_gpt6_67_2026-12-09.json",
+      "sha256": "62c2f65f57c9c25a99e14c987680021897a5698e4dfdd9079c6d63596dd70489"
+    }
+  },
+  "pairs": {
+    "owner vs ai_gpt6_67": {
+      "n": 67,
+      "agree": 32,
+      "observed_agreement_po": 0.4776,
+      "chance_agreement_pe": 0.4836,
+      "cohen_kappa": -0.0116,
+      "linear_weighted_kappa": 0.0628,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 1,
+          "LIMITED": 1,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 10,
+          "LIMITED": 30,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 2,
+          "LIMITED": 22,
+          "INSUFFICIENT": 1
+        }
+      }
+    },
+    "gate vs ai_gpt6_67": {
+      "n": 67,
+      "agree": 60,
+      "observed_agreement_po": 0.8955,
+      "chance_agreement_pe": 0.6467,
+      "cohen_kappa": 0.7043,
+      "linear_weighted_kappa": 0.7156,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 10,
+          "LIMITED": 1,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 3,
+          "LIMITED": 49,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 0,
+          "LIMITED": 3,
+          "INSUFFICIENT": 1
+        }
+      }
+    },
+    "owner vs gate": {
+      "n": 67,
+      "agree": 33,
+      "observed_agreement_po": 0.4925,
+      "chance_agreement_pe": 0.4905,
+      "cohen_kappa": 0.0039,
+      "linear_weighted_kappa": 0.0615,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 1,
+          "LIMITED": 1,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 8,
+          "LIMITED": 30,
+          "INSUFFICIENT": 2
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 2,
+          "LIMITED": 21,
+          "INSUFFICIENT": 2
+        }
+      }
+    },
+    "ai_claude_17 vs ai_gpt6_67": {
+      "n": 17,
+      "agree": 15,
+      "observed_agreement_po": 0.8824,
+      "chance_agreement_pe": 0.5571,
+      "cohen_kappa": 0.7344,
+      "linear_weighted_kappa": 0.75,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 3,
+          "LIMITED": 1,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 1,
+          "LIMITED": 11,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 0,
+          "LIMITED": 0,
+          "INSUFFICIENT": 1
+        }
+      }
+    },
+    "owner vs ai_claude_17": {
+      "n": 17,
+      "agree": 6,
+      "observed_agreement_po": 0.3529,
+      "chance_agreement_pe": 0.3633,
+      "cohen_kappa": -0.0163,
+      "linear_weighted_kappa": 0.0727,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 0,
+          "LIMITED": 0,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 3,
+          "LIMITED": 5,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 1,
+          "LIMITED": 7,
+          "INSUFFICIENT": 1
+        }
+      }
+    },
+    "gate vs ai_claude_17": {
+      "n": 17,
+      "agree": 16,
+      "observed_agreement_po": 0.9412,
+      "chance_agreement_pe": 0.519,
+      "cohen_kappa": 0.8777,
+      "linear_weighted_kappa": 0.8874,
+      "confusion_rows_first_cols_second": {
+        "SUFFICIENT": {
+          "SUFFICIENT": 4,
+          "LIMITED": 0,
+          "INSUFFICIENT": 0
+        },
+        "LIMITED": {
+          "SUFFICIENT": 0,
+          "LIMITED": 11,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUFFICIENT": 0,
+          "LIMITED": 1,
+          "INSUFFICIENT": 1
+        }
+      }
+    }
+  }
+}

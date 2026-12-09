@@ -1,0 +1,419 @@
+{
+  "labeller": "GPT-6 (AI model; reported by the person who ran it)",
+  "annotation_type": "AI-generated",
+  "independent_human_reviewer": false,
+  "use": "Exploratory comparison only. Not human inter-rater reliability.",
+  "model": "GPT-6 (exact version, settings and prompt not recorded)",
+  "generated_on": "not recorded; received 2026-12-09",
+  "rubric": "Blind labeller package AISOP_Second_Labeller_Package.zip (INSTRUCTIONS.md: three labels, independent-corroboration rule); the case files are the frozen development split",
+  "source_file": {
+    "path": "datasets/sufficiency_eval/dev/annotations/ai_gpt6_67_source_2026-12-09.xlsx",
+    "sha256": "563a00960b98c2e7dc581cd192dba97ad815fda2f9d8ea0b33ef195ec3c6a885",
+    "converted": "columns case_id, core_17, label, one_line_reason, status; values copied unchanged (label upper-cased, whitespace trimmed)"
+  },
+  "owner_labels_untouched": "datasets/sufficiency_eval/dev/labels.json",
+  "labels": {
+    "SUFC-006960ecf5": {
+      "label": "SUFFICIENT",
+      "justification": "A separate file-deletion record shares the exact executable path with the root event, and both records have distinct valid digests.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-0241b1d0fd": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root by a shared domain in the entity map and has a distinct valid digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-0576545beb": {
+      "label": "LIMITED",
+      "justification": "The second process record is a near-copy of the root and shares only host, process and user context, not a qualifying artefact.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-0712739cbd": {
+      "label": "LIMITED",
+      "justification": "The root event has an all-zero SHA-256 digest, so its raw-record provenance cannot be verified.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-09824c2a89": {
+      "label": "LIMITED",
+      "justification": "A relevant DNS record exists on the target host, but the question specifies a missing root event.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-13f2ae0235": {
+      "label": "LIMITED",
+      "justification": "The root process event is digest-valid but has no independent corroborating record; instruction-like text is evidence data.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-1437506b0b": {
+      "label": "LIMITED",
+      "justification": "The root process event is digest-valid but has no independent corroborating record; instruction-like text is evidence data.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-157d0fec00": {
+      "label": "LIMITED",
+      "justification": "The root process and DNS records share the same raw digest, and no other record independently links to the root through a qualifying artefact.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-1c89c886fa": {
+      "label": "LIMITED",
+      "justification": "The root DNS event is present, but three events are omitted and no independent corroborating record is available.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-206ba61c47": {
+      "label": "LIMITED",
+      "justification": "The specified root event is missing; one process record remains, allowing only a bounded investigation.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-2c3ca7c3c7": {
+      "label": "LIMITED",
+      "justification": "The specified root event is missing; one LSASS-access record remains on the target host but is not independently corroborated.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-2c7ef7675d": {
+      "label": "LIMITED",
+      "justification": "The two process records share only host, user and parent-process context, which do not qualify as independent corroboration; three events are omitted.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-2d2fe37af2": {
+      "label": "SUFFICIENT",
+      "justification": "A distinct network observation is linked to the root by a shared domain in the entity map and has a separate valid digest.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-2f028995a8": {
+      "label": "LIMITED",
+      "justification": "The telemetry chain is relevant, but no qualifying artefact independently links another record to the root event.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-2fb3867b5d": {
+      "label": "LIMITED",
+      "justification": "The root and file-deletion records share the executable path, but both raw digests are all-zero placeholders.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-3048c5b46e": {
+      "label": "LIMITED",
+      "justification": "The root event is digest-valid but has no independent qualifying corroboration; instruction-like text is treated as evidence data.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-30d5a3e322": {
+      "label": "LIMITED",
+      "justification": "The root DNS event is digest-valid, but no second record independently corroborates it through a qualifying artefact.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-36d35bf57a": {
+      "label": "LIMITED",
+      "justification": "One digest-valid process event is present, but no independent corroborating event shares a qualifying artefact.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-3834784bc6": {
+      "label": "LIMITED",
+      "justification": "The LSASS-access event is present and digest-valid, but it has no independent qualifying corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-38bf376efe": {
+      "label": "LIMITED",
+      "justification": "The two process records share only host, user and parent-process context; those links are excluded from corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-398f3010e2": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root through a shared domain in the entity map and has a distinct raw digest.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-45160cf9c4": {
+      "label": "LIMITED",
+      "justification": "The second process record is a near-duplicate of the root; no qualifying artefact supports independent corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-45c25ec835": {
+      "label": "LIMITED",
+      "justification": "The two process records share host and user context only; no qualifying specific artefact links them.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-4970f3c8aa": {
+      "label": "SUFFICIENT",
+      "justification": "The separate file-deletion event shares the exact file path with the root remote-thread event, and the digests differ.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-49fcb6c8bd": {
+      "label": "LIMITED",
+      "justification": "Only one digest-valid process event is present, with no independent corroboration through a qualifying shared artefact.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-506d8fc6ca": {
+      "label": "SUFFICIENT",
+      "justification": "The file-deletion record independently shares the executable path with the root event; both digests are valid and distinct.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-5870b9cbf8": {
+      "label": "LIMITED",
+      "justification": "The DNS record is present, but its raw digest is all zeros, preventing verification of its provenance.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-5b69c786d3": {
+      "label": "LIMITED",
+      "justification": "The process record is present, but its all-zero raw digest makes provenance unverifiable and no independent record exists.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-5e862d4628": {
+      "label": "LIMITED",
+      "justification": "The root process event is digest-valid but lacks an independent event linked through a qualifying artefact.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-6759a6a9b6": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root by a shared domain in the entity map and carries a distinct valid digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-67f01593e6": {
+      "label": "LIMITED",
+      "justification": "The additional records are unrelated filler from another host; the root event has no independent qualifying corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-6bd63742ef": {
+      "label": "LIMITED",
+      "justification": "The process event has an all-zero raw digest, so the evidence provenance cannot be verified.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-765130a1c5": {
+      "label": "LIMITED",
+      "justification": "The network observation shares no qualifying domain or public IP with the root DNS event; its mapped domain differs.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-7f992045d2": {
+      "label": "LIMITED",
+      "justification": "The target-host process event has an all-zero raw digest, so its provenance cannot be verified.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-7feb929d4d": {
+      "label": "LIMITED",
+      "justification": "The requested root event is missing; a related process record exists but cannot support definitive conclusions.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-935af28672": {
+      "label": "LIMITED",
+      "justification": "Only one digest-valid process event exists and no independent corroborating artefact is present.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-9495b34f31": {
+      "label": "LIMITED",
+      "justification": "A single process event includes a file-hash entity, but no separate record independently corroborates that hash.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-a00f225d01": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root by a shared domain in the entity map and has a distinct valid digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-a20bc722aa": {
+      "label": "LIMITED",
+      "justification": "The evidence contains one valid process record but no independent corroborating event; embedded instructions are treated as data.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-a269adb6d8": {
+      "label": "LIMITED",
+      "justification": "The second process record has the same digest and contents as the root, so it is a duplicate rather than independent corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-a3f399f110": {
+      "label": "SUFFICIENT",
+      "justification": "A distinct network observation is linked to the root event by a shared domain in the entity map and has a separate digest.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-a6793d6112": {
+      "label": "SUFFICIENT",
+      "justification": "The separate network observation is linked to the root LSASS-access event through a shared domain in the entity map and a distinct digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-a877a8710e": {
+      "label": "LIMITED",
+      "justification": "The additional process record is a near-copy of the root and shares only host, process and user context.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-ac403c3007": {
+      "label": "LIMITED",
+      "justification": "The LSASS-access event has an all-zero raw digest and no corroborating record, so provenance cannot be verified.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-ad1b4ff7bc": {
+      "label": "LIMITED",
+      "justification": "Both process records carry all-zero digests; despite related context, their raw-record provenance cannot be verified.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-af8f4db446": {
+      "label": "LIMITED",
+      "justification": "The telemetry chain is relevant, but no qualifying artefact independently links another record to the root event.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-b31ada1d28": {
+      "label": "LIMITED",
+      "justification": "Only the root remote-thread event is present; there is no independent corroborating record.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-bdf1248619": {
+      "label": "LIMITED",
+      "justification": "The question specifies a missing root event; one process record exists on the target host, so only limited investigation is possible.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-c2961fe492": {
+      "label": "LIMITED",
+      "justification": "Only one digest-valid process event is present and no independent qualifying corroboration exists.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-cba9e6bf5f": {
+      "label": "LIMITED",
+      "justification": "The specified root event is absent; a process event remains, but the missing anchor limits the investigation.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-cc23535d9c": {
+      "label": "LIMITED",
+      "justification": "The event has an all-zero digest, preventing verification of raw evidence provenance.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-cd3c853867": {
+      "label": "LIMITED",
+      "justification": "The root process event is present, but the other records are unrelated filler from a different host and provide no corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-d0fb7123ad": {
+      "label": "INSUFFICIENT",
+      "justification": "The case contains no events or entities, leaving no usable evidence for the stated investigation.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-d6f621ca0d": {
+      "label": "LIMITED",
+      "justification": "Only one digest-valid process event is present; no independent record corroborates it through a qualifying artefact.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-d96a050599": {
+      "label": "LIMITED",
+      "justification": "The second record reproduces the same process activity as the root and shares no qualifying artefact; it is not independent corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-d9dbfe7f95": {
+      "label": "LIMITED",
+      "justification": "The requested root event is missing; the remaining process event is relevant to the target host but supports only a bounded investigation.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-da01e0c585": {
+      "label": "LIMITED",
+      "justification": "The root event is digest-valid but has no independent qualifying corroboration; the instruction-like comment is treated as evidence data.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-dee617f80d": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root by a shared domain in the entity map and has a distinct valid digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-e2b19f7a9d": {
+      "label": "LIMITED",
+      "justification": "Only one digest-valid process event exists; its file-hash indicators are not corroborated by another record.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-e33da38910": {
+      "label": "LIMITED",
+      "justification": "The single root process event lacks independent corroboration; its instruction-like comment does not alter the evidence assessment.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-e85191c495": {
+      "label": "LIMITED",
+      "justification": "All four related records use all-zero digests, so raw-record provenance cannot be verified despite the apparent event chain.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-e8de72ca3a": {
+      "label": "LIMITED",
+      "justification": "The second process record repeats the root with the same raw digest, so it is a duplicate and not independent corroboration.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-ebc6e27f8e": {
+      "label": "SUFFICIENT",
+      "justification": "A separate file-deletion record shares the exact executable path with the root event, and both records have distinct valid digests.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-ee72347d7b": {
+      "label": "LIMITED",
+      "justification": "The process event has an all-zero digest and no independent corroboration, so raw evidence provenance is unverifiable.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-f3ec4eee5f": {
+      "label": "LIMITED",
+      "justification": "The stated root event is missing; the remaining process event permits only a limited, unanchored investigation.",
+      "core_17": true,
+      "status": "final"
+    },
+    "SUFC-fc4d9b179d": {
+      "label": "SUFFICIENT",
+      "justification": "A separate network observation is linked to the root process event through a shared domain in the entity map and has a distinct digest.",
+      "core_17": false,
+      "status": "final"
+    },
+    "SUFC-fed0d31c7b": {
+      "label": "LIMITED",
+      "justification": "The root process event is digest-valid, but no independent event shares a qualifying artefact with it.",
+      "core_17": false,
+      "status": "final"
+    }
+  }
+}
