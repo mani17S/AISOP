@@ -178,6 +178,23 @@ def main() -> int:
 
     ok_a = summarise(api, a, inv_a, "LIMITED")
     ok_b = summarise(api, b_case, inv_b, "SUFFICIENT")
+
+    # Separation of duties on stage (ADR-026), with the existing UI: Demo 1A stays led by the analyst who ran it, so pressing
+    # Approve there shows 409 SELF_APPROVAL_REFUSED; Demo 1B is handed to the tier-2 lead, so it appears in that lead's
+    # "Awaiting review" and can be approved and exported. The analyst stays on 1B as investigator.
+    s, me, _ = api.req("lead", "GET", "/auth/me")
+    P.expect(s, me, 200, "tier-2 lead identity")
+    s, led, _ = api.req("lead", "GET", "/cases?limit=200")
+    P.expect(s, led, 200, "list cases as the tier-2 lead")
+    lead_id = next((x["lead_analyst_id"] for x in led.get("items", []) if x.get("lead_analyst_username") == me["username"]), None)
+    if lead_id is None:
+        P.out("Demo 1B lead NOT transferred: the tier-2 lead leads no case yet, so its id is unknown (run scripts\\panel_proof.ps1 -Only P11 once, then reseed).")
+    else:
+        s, t, _ = api.req("analyst", "POST", f"/cases/{b_case['id']}/lead", json_body={
+            "target_analyst_id": lead_id, "reason": "Panel demo: the tier-2 lead reviews the analyst's investigation (ADR-026)"})
+        P.expect(s, t, 200, "hand Demo 1B to the tier-2 lead")
+        P.out("Demo 1B handed to the tier-2 lead: approve and export it with the lead key (Awaiting review). "
+              "Demo 1A stays with the analyst: Approve there shows the self-approval refusal.")
     P.out(f"\nDeterministic investigation time: 1A {dt_a:.2f} s, 1B {dt_b:.2f} s (use_llm=false).")
     P.out(f"Panel proof P16 reads these two cases: scripts\\panel_proof.ps1 -Only P16  (or --case-1a {a['id']} --case-1b {b_case['id']})")
     return 0 if ok_a and ok_b else 1

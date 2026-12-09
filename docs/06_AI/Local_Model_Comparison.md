@@ -28,3 +28,30 @@ Question: the abstract says AISOP is LLM-agnostic and runs local models through 
 - **Answer quality.** "Validated" means the answer was well-formed and its claims were tied to real cited evidence. It does not mean an analyst judged the explanation good.
 - **Small sample:** 11 synthetic incidents, one run per model, one machine. Timing on a machine with a larger GPU would differ greatly.
 - **Narrow coverage:** only Ollama models were run. The cloud routes are covered in `Hosted_AI.md`.
+
+## Addendum 2026-12-09: DeepSeek-R1 1.5B
+
+Asked at panel preparation: why Qwen and not DeepSeek? Ollama is the runtime and DeepSeek a model family that also runs on it, so the
+question is which model. `deepseek-r1:1.5b` (1.12 GB, a reasoning model distilled onto a Qwen 2.5 base) was pulled into the local model
+folder and run through the same tool and the same 11 synthetic incidents, with `qwen2.5:1.5b` rerun in the same session for a fair pair.
+
+```
+.venv\Scripts\python.exe backend\evaluation_tools\compare_local_models.py --models deepseek-r1:1.5b qwen2.5:1.5b --out <file.json>
+```
+Result file (outside the repository): `D:\AISOP-Backups\AISOP_Dev_Logs\model_comparison_deepseek_20261209.json`.
+
+| Model | Answers validated | Fallback | Incidents with zero claims | Claims in final outputs (grounding) | Time for 11 incidents | Median per incident |
+|---|---|---|---|---|---|---|
+| deepseek-r1:1.5b | 10 of 11 | 1 (`ResponseParsingError`) | **9 of 11** | 2 (1 tied to cited evidence, 1 unsupported) | 102 s | about 11 s |
+| qwen2.5:1.5b (rerun) | **11 of 11** | 0 | 0 of 11 | 13 (8 tied to cited evidence, 5 contradicted by the evidence and demoted by the claim verifier) | 66 s | about 8 s |
+
+Reading:
+- **DeepSeek's "validated" answers were mostly empty.** In 9 of 11 incidents its answer passed the schema but stated no claim at all, so
+  it explained almost nothing; one answer could not be parsed and fell back to the deterministic report. Qwen gave content for every
+  incident.
+- **The verifier did its job on both.** Qwen's 5 contradicted claims and DeepSeek's unsupported claim were caught and demoted; none was
+  presented as supported. Verdicts were identical for both models (the gate decides before the model is called).
+- **Consequence:** no change. `qwen2.5:1.5b` stays the default; `deepseek-r1:1.5b` is not added to the approved model list.
+- **Limits:** one run, 11 synthetic incidents, one laptop (RTX 3050, 4 GB). Larger DeepSeek models (7B and up) were not run on this
+  hardware; the full DeepSeek-V3/R1 (671B parameters) cannot run locally here at all. "Validated" means well-formed and grounded, not
+  judged good by an analyst.
