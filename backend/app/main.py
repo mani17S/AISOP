@@ -97,6 +97,18 @@ def _freeze_gc_after_startup() -> None:
         logger.warning("Garbage collector freeze failed", error_type=type(exc).__name__)
 
 
+def warn_if_legacy_keys_enabled(settings) -> bool:
+    """Startup WARNING when static configured keys are accepted (no role, no expiry, no revocation without a restart)."""
+    if not settings.API_AUTH_ALLOW_LEGACY_KEYS:
+        return False
+    logger.warning(
+        "API_AUTH_ALLOW_LEGACY_KEYS=true: static keys from API_AUTH_KEYS are accepted. They have no role, no expiry and cannot be "
+        "revoked without a restart; prefer database keys (backend/scripts/provision_ingest_key.py) and set it to false.",
+        configured_keys=len(settings.API_AUTH_KEYS or []),
+    )
+    return True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application startup and shutdown hooks."""
@@ -112,6 +124,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         log_level=settings.LOG_LEVEL,
         log_format=settings.LOG_FORMAT,
     )
+    warn_if_legacy_keys_enabled(settings)
 
     # Initialize application-scoped Local Threat Intelligence Engine
     feed_manager = LocalFeedManager()
