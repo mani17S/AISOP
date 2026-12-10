@@ -93,6 +93,7 @@ CASE_ROUTE_BODIES: dict[tuple[str, str], object] = {
     ("POST", "/api/v1/cases/{case_id}/investigations/multisource/review"): {"decision": "approve", "evidence_fingerprint": "a" * 64, "investigation_id": "00000000-0000-0000-0000-000000000001"},
     ("GET", "/api/v1/cases/{case_id}/investigations/multisource/{section}"): None,
     ("POST", "/api/v1/cases/{case_id}/investigations/synthesize"): {},
+    ("GET", "/api/v1/cases/{case_id}/lead-candidates"): None,
     ("POST", "/api/v1/cases/{case_id}/lead"): {"target_analyst_id": str(uuid.uuid4()), "reason": "idor probe"},
     ("GET", "/api/v1/cases/{case_id}/reports/export"): None,
     ("POST", "/api/v1/cases/{case_id}/reports/synthesize"): {},

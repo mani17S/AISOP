@@ -77,6 +77,7 @@ from app.schemas.case import (
     CaseScopedEvidenceItem,
     CaseSeverity,
     CaseStatus,
+    LeadCandidate,
     LeadTransferRequest,
 )
 from app.schemas.query import ExtractedEntityItem, SanitizedNormalizedEventSummary
@@ -831,6 +832,41 @@ class CaseService:
             case_role=request.case_role,
             assigned_at=now,
         )
+
+    async def list_lead_candidates(
+        self,
+        session: AsyncSession,
+        current_lead: AuthenticatedAnalyst,
+    ) -> list[LeadCandidate]:
+        """
+        Active analysts the current lead may hand the case to, excluding the caller. Read-only.
+        Eligibility is decided by the same predicate transfer_lead uses (can_transfer_case_lead).
+        """
+        eligible_roles = [
+            role.value
+            for role in GlobalRole
+            if can_transfer_case_lead(
+                current_global_role=current_lead.global_role,
+                current_case_role=CaseRole.LEAD,
+                target_global_role=role,
+            )
+        ]
+        if not eligible_roles:
+            return []
+        stmt = (
+            select(Analyst.id, Analyst.username, Analyst.global_role)
+            .where(
+                Analyst.is_active.is_(True),
+                Analyst.global_role.in_(eligible_roles),
+                Analyst.id != current_lead.analyst_id,
+            )
+            .order_by(Analyst.username.asc())
+        )
+        rows = (await session.execute(stmt)).all()
+        return [
+            LeadCandidate(analyst_id=row.id, username=row.username, global_role=parse_global_role(row.global_role))
+            for row in rows
+        ]
 
     async def transfer_lead(
         self,

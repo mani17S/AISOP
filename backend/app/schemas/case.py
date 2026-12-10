@@ -14,7 +14,7 @@ from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.rbac import CaseRole
+from app.core.rbac import CaseRole, GlobalRole
 from app.schemas.sufficiency import SufficiencyVerdict
 
 
@@ -148,6 +148,16 @@ class LeadTransferRequest(BaseModel):
         max_length=500,
         description="Mandatory rationale for audit log",
     )
+
+
+class LeadCandidate(BaseModel):
+    """An active analyst the current lead may hand the case to. Deliberately minimal: no email, no key data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    analyst_id: uuid.UUID = Field(description="Analyst UUID (the lead-transfer target_analyst_id)")
+    username: str = Field(description="Analyst username")
+    global_role: GlobalRole = Field(description="Global role (analyst_tier_2 or security_admin)")
 
 
 class CaseLifecycleUpdateRequest(BaseModel):

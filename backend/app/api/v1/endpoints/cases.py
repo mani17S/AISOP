@@ -8,6 +8,7 @@ Endpoints:
 - GET /api/v1/cases/{case_id} — Case detail view (anti-enumeration enforced)
 - PATCH /api/v1/cases/{case_id} — Update mutable metadata (requires Lead)
 - POST /api/v1/cases/{case_id}/assignments — Staff investigator/viewer (Tier-2/Admin Lead)
+- GET /api/v1/cases/{case_id}/lead-candidates — Eligible lead targets (current Lead only)
 - POST /api/v1/cases/{case_id}/lead — Atomic lead transfer (target Tier-2/Admin)
 - POST /api/v1/cases/{case_id}/close — Transition to closed/archived (Tier-2/Admin Lead)
 """
@@ -79,6 +80,7 @@ from app.schemas.case import (
     CaseScopedEvidenceItem,
     CaseSeverity,
     CaseStatus,
+    LeadCandidate,
     LeadTransferRequest,
 )
 from app.schemas.query import (
@@ -313,6 +315,26 @@ async def assign_analyst(
         request=request,
         actor=analyst,
     )
+
+
+@router.get(
+    "/{case_id}/lead-candidates",
+    response_model=list[LeadCandidate],
+    summary="List analysts the current case lead may hand the case to",
+)
+async def list_lead_candidates(
+    case_id: uuid.UUID = Path(..., description="Case UUID"),
+    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.LEAD)),
+    analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[LeadCandidate]:
+    """
+    Read-only. Only the current case lead may call it (non-lead members 403, non-members and ingest 404).
+    Returns active analysts eligible as lead (same predicate as the transfer), excluding the caller,
+    with only analyst_id, username and global_role.
+    """
+    service = CaseService()
+    return await service.list_lead_candidates(session=session, current_lead=analyst)
 
 
 @router.post(
