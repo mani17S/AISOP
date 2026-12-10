@@ -24,6 +24,7 @@ from sqlalchemy.orm import joinedload
 from app.core.config import Settings, get_settings
 from app.core.rbac import (
     AuthenticatedAnalyst,
+    can_ingest_telemetry,
     hash_canonical_token,
     is_canonical_token,
     parse_canonical_token,
@@ -96,6 +97,20 @@ def submitter_of(client: AuthenticatedClient | None) -> tuple[uuid.UUID | None, 
     if client.api_client_row_id is not None:
         return client.api_client_row_id, (client.client_id or "")[:100] or None
     return None, f"config:{client.client_id}"[:100]
+
+
+def may_ingest_telemetry(client: AuthenticatedClient, settings: Settings | None = None) -> bool:
+    """
+    AS-35 / A-14: fail-closed role check for the two telemetry ingest routes. An analyst identity needs an ingest-capable
+    global role. Without one, only a verified configured machine key (legacy keys: off by default, each named in
+    API_AUTH_KEYS) or the development-only auth-disabled mode may ingest; an unverified client anywhere else is refused.
+    """
+    if client.analyst is not None:
+        return can_ingest_telemetry(client.analyst.global_role)
+    if client.authenticated:
+        return True
+    settings = settings or get_settings()
+    return settings.ENVIRONMENT == "development" and not settings.API_AUTH_ENABLED
 
 
 def submitter_of_analyst(analyst: AuthenticatedAnalyst | None) -> tuple[uuid.UUID | None, str | None]:

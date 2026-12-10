@@ -203,7 +203,7 @@ class AlertIngestionService:
                 errors.append(
                     AlertIngestError(
                         alert_index=idx,
-                        error=f"Failed to hash alert: {exc}",
+                        error="Failed to hash alert: " + safe_exception_text(exc, "the alert could not be hashed."),  # AS-28 / A-07
                         raw_sample=_safe_sample(alert),
                     )
                 )

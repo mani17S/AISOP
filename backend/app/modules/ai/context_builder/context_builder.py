@@ -784,7 +784,15 @@ class InvestigationContextBuilder:
                 normalized_ti, key=lambda ti: (-_verdict_score(ti.verdict), ti.observable)
             )[:MAX_CONTEXT_TI_FINDINGS]
         raw_kc = knowledge_chunks or []
-        normalized_kc: list[ContextKnowledgeChunkItem] = list(raw_kc)
+        # D-08: retrieved chunks are scanned again here, not only at knowledge ingest, so a chunk indexed before the poisoning
+        # guard existed or written outside the ingest path never reaches <reference_knowledge>. Dropped, and disclosed below.
+        from app.modules.ai.guardrails.validator import instruction_marker_names  # local: validator imports this module
+
+
+        normalized_kc: list[ContextKnowledgeChunkItem] = [
+            kc for kc in raw_kc if not instruction_marker_names(f"{kc.section_title}\n{kc.content}")
+        ]
+        kc_refused_count = len(raw_kc) - len(normalized_kc)
 
         # Pre-calculate total entities in full scope
         all_scope_entities = aggregate_context_entities(normalized_events, entities)
@@ -868,6 +876,11 @@ class InvestigationContextBuilder:
         if ti_omitted_count:
             flags.append(
                 f"TRUNCATION: {ti_omitted_count} threat intelligence findings omitted (limit {MAX_CONTEXT_TI_FINDINGS} per context)"
+            )
+
+        if kc_refused_count:
+            flags.append(
+                f"DATA_GAP: {kc_refused_count} reference knowledge chunk(s) withheld: instruction-like text addressed to the model"
             )
 
         # Partial retrieval / unknown scope

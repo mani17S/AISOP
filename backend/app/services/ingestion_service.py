@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from app.core.errors import safe_exception_text
 from app.core.logging import redact_sensitive_data
 from app.models.evidence import ExtractedEntityModel, NormalizedEventModel, RawEvidence
 from app.modules.evidence.entity_extractor import extract_entities
@@ -323,7 +324,7 @@ class IngestionService:
                 errors.append(
                     IngestError(
                         event_index=idx,
-                        error=f"Ingestion failed: {str(exc)}",
+                        error="Ingestion failed: " + safe_exception_text(exc, "the event could not be processed."),  # AS-28 / A-07
                         raw_sample=_safe_sample(raw_event),
                     )
                 )
