@@ -9,9 +9,9 @@ from datetime import datetime
 from typing import Any
 
 from app.api.dependencies import get_threat_intel_engine
-from app.core.auth import AuthenticatedClient, submitter_of, verify_api_key
+from app.core.auth import AuthenticatedClient, may_ingest_telemetry, submitter_of, verify_api_key
 from app.core.errors import CodedHTTPException, QUERY_PARAMETER_INVALID, ApiError, safe_exception_text
-from app.core.rbac import can_access_global_event_triage, can_ingest_telemetry
+from app.core.rbac import can_access_global_event_triage
 from app.db.session import get_db_session
 from app.modules.alerts.adapter_protocol import get_default_registry
 from app.modules.evidence_domains.ti import LocalFeedIndicatorProvider
@@ -43,7 +43,7 @@ async def ingest_alerts(
     Cryptographically hashes raw payloads, normalizes via registered adapters,
     extracts graph entities & IOC observables, and persists atomically with deduplication.
     """
-    if client.analyst is not None and not can_ingest_telemetry(client.analyst.global_role):
+    if not may_ingest_telemetry(client):  # AS-35 / A-14: fail closed
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient global role to ingest alerts. Ingestion role required.",

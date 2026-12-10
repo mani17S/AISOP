@@ -370,6 +370,10 @@ class Settings(BaseSettings):
     def _validate_auth_invariants(self) -> Self:
         if self.ENVIRONMENT == "production" and not self.API_AUTH_ENABLED:
             raise ValueError("API_AUTH_ENABLED cannot be False in production environment")
+        # AS-35 / B-11: auth-disabled mode lets anonymous callers write evidence through the ingest routes, so it is a
+        # development-only switch; staging is refused too.
+        if self.ENVIRONMENT != "development" and not self.API_AUTH_ENABLED:
+            raise ValueError("API_AUTH_ENABLED can be False only in the development environment")
         return self
 
     @model_validator(mode="after")
