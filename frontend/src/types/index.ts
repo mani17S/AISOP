@@ -95,6 +95,13 @@ export interface CaseResponse {
   sufficiency_incidents_truncated?: boolean | null;
 }
 
+/** GET /cases/{id}/lead-candidates item: an active analyst the current lead may hand the case to. Exactly these fields. */
+export interface LeadCandidate {
+  analyst_id: string;
+  username: string;
+  global_role: string;
+}
+
 export interface CaseCreateRequest {
   title: string;
   description?: string | null;

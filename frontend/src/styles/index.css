@@ -4109,3 +4109,15 @@ body {
 @media (prefers-contrast: more) {
   .asr-status-glyph { border-width: 2px; }
 }
+
+/* Lead hand-over (case review panel): a native disclosure, quiet like the class legend; errors in the critical text colour. */
+.lead-handover { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.lead-handover summary { cursor: pointer; padding: 10px 0; min-height: var(--control-height, 40px); box-sizing: border-box; color: var(--text-primary); }
+.lead-handover summary:focus-visible { outline: 2px solid var(--focus-ring, #60a5fa); outline-offset: 2px; }
+.lead-handover-body { display: flex; flex-direction: column; gap: 8px; max-width: 560px; padding-bottom: 4px; }
+.lead-handover-body form { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.lead-handover-body form .btn { align-self: flex-start; margin-top: 8px; }
+.lead-handover-body select, .lead-handover-body textarea { width: 100%; }
+.lead-handover-note, .lead-handover-help { margin: 0; color: var(--text-secondary); }
+.lead-handover-error { margin: 0; color: var(--severity-critical-text, #f87171); }
+.lead-handover-actions { display: flex; gap: 8px; flex-wrap: wrap; }

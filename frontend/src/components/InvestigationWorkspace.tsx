@@ -288,6 +288,16 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
     }
   };
 
+  // The signed-in analyst leads this case (presentation only: the server checks the lead role on every request).
+  const isCaseLead = !!identity && !!caseDetail && caseDetail.lead_analyst_username === identity.username;
+
+  // After a hand-over: show the new lead at once, then refresh the detail (the write response carries no lead username) and the activity.
+  const handleLeadChanged = (updated: CaseResponse) => {
+    setCaseDetail((prev) => mergeCaseVerdict(prev, updated));
+    void fetchCaseDetail(true);
+    void fetchActivity();
+  };
+
   const tabProps = (tab: WorkspaceTab) => ({
     role: 'tab' as const,
     id: tabButtonId(TAB_PREFIX, tab),
@@ -535,11 +545,11 @@ export const InvestigationWorkspace: React.FC<InvestigationWorkspaceProps> = ({
       <div role="tabpanel" id={tabPanelId(TAB_PREFIX)} aria-labelledby={tabButtonId(TAB_PREFIX, activeTab)}>
       {/* ── Tab 1: Evidence Panel ────────────────────────────────────────── */}
       {activeTab === 'detections' && (
-        <DetectionRules caseId={caseId} isCaseLead={!!identity && !!caseDetail && caseDetail.lead_analyst_username === identity.username} />
+        <DetectionRules caseId={caseId} isCaseLead={isCaseLead} />
       )}
 
       {activeTab === 'multisource' && (
-        <MultiSourcePanel caseId={caseId} caseClosed={caseDetail?.status === 'closed' || caseDetail?.status === 'archived'} onInvestigationChanged={() => void fetchCaseDetail(true)} />
+        <MultiSourcePanel caseId={caseId} caseClosed={caseDetail?.status === 'closed' || caseDetail?.status === 'archived'} onInvestigationChanged={() => void fetchCaseDetail(true)} isCaseLead={isCaseLead} onLeadChanged={handleLeadChanged} />
       )}
 
       {activeTab === 'evidence' && (

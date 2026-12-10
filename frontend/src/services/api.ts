@@ -23,6 +23,7 @@ import {
   CaseCreateRequest,
   CaseInvestigationSynthesizeRequest,
   CaseResponse,
+  LeadCandidate,
   CaseScopedEvidenceItem,
   CaseSeverity,
   HealthResponse,
@@ -306,6 +307,19 @@ class ApiClient {
     return this.request<CaseResponse>(`/api/v1/cases/${encodeURIComponent(caseId)}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  }
+
+  /** Analysts the current case lead may hand the case to. Lead only; the server applies the same rule as the transfer. */
+  public async getLeadCandidates(caseId: string): Promise<LeadCandidate[]> {
+    return this.request<LeadCandidate[]>(`/api/v1/cases/${encodeURIComponent(caseId)}/lead-candidates`);
+  }
+
+  /** Hand the case to another lead. Audited server-side with the reason; the caller becomes an investigator. */
+  public async transferCaseLead(caseId: string, targetAnalystId: string, reason: string): Promise<CaseResponse> {
+    return this.request<CaseResponse>(`/api/v1/cases/${encodeURIComponent(caseId)}/lead`, {
+      method: 'POST',
+      body: JSON.stringify({ target_analyst_id: targetAnalystId, reason }),
     });
   }
 

@@ -22,7 +22,8 @@ import { api } from '../services/api';
 import { ApiError } from '../services/errors';
 import { VerificationNote, LEGACY_GROUNDING_EXPLANATION } from './VerificationNote';
 import { ClassGlyph } from './EvidenceClassMark';
-import { IncidentPriority, MultiSourceClaim, MultiSourceIncident, MultiSourceInvestigation, MultiSourceRationale, MultiSourceReview, MultiSourceSufficiency } from '../types';
+import { LeadHandover, focusLeadHandover } from './LeadHandover';
+import { CaseResponse, IncidentPriority, MultiSourceClaim, MultiSourceIncident, MultiSourceInvestigation, MultiSourceRationale, MultiSourceReview, MultiSourceSufficiency } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { explainRecordCode, whatWouldRaiseVerdict } from '../utils/explain';
 import { runWithDeadline } from '../utils/deadline';
@@ -695,9 +696,13 @@ interface MultiSourcePanelProps {
   initialStale?: boolean;
   /** Called after an investigation was started or reused and stored, so the host can refresh the stored case verdict. */
   onInvestigationChanged?: () => void;
+  /** The signed-in analyst leads this case (the server checks again on every request). Undefined keeps the role-only check. */
+  isCaseLead?: boolean;
+  /** Called with the updated case after this lead handed the case to another lead. */
+  onLeadChanged?: (updated: CaseResponse) => void;
 }
 
-export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, caseClosed, initialResult, initialStale, onInvestigationChanged }) => {
+export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, caseClosed, initialResult, initialStale, onInvestigationChanged, isCaseLead, onLeadChanged }) => {
   const { canSynthesizeReports, canCloseCase } = useAuth();
   const [result, setResult] = useState<MultiSourceInvestigation | null>(initialResult ?? null);
   const [stale, setStale] = useState<boolean>(initialStale ?? false);
@@ -826,7 +831,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         />
       )}
       {aiResult && <AiResultSection data={aiResult} />}
-      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} investigationId={result.investigation_id} caseClosed={caseClosed} canReview={canCloseCase()} />}
+      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} investigationId={result.investigation_id} caseClosed={caseClosed} canReview={canCloseCase() && isCaseLead !== false} isCaseLead={isCaseLead} onLeadChanged={onLeadChanged} />}
       {result && (
         <section aria-label={result.use_llm ? 'Stored investigation' : 'Deterministic analysis'}>
           <h3>{result.use_llm ? 'Stored investigation (includes an AI-assisted analysis)' : 'Deterministic analysis'}</h3>
@@ -856,11 +861,19 @@ export const ReviewStep: React.FC<{
   caseClosed?: boolean;
   canReview: boolean;
   initialReview?: MultiSourceReview | null;
-}> = ({ caseId, fingerprint, investigationId, caseClosed, canReview, initialReview }) => {
+  /** The signed-in analyst is the current case lead: shows the hand-over control. */
+  isCaseLead?: boolean;
+  onLeadChanged?: (updated: CaseResponse) => void;
+  /** Test seam: render the self-approval refusal without a network call. */
+  initialSelfApprovalRefused?: boolean;
+}> = ({ caseId, fingerprint, investigationId, caseClosed, canReview, initialReview, isCaseLead, onLeadChanged, initialSelfApprovalRefused }) => {
   const [review, setReview] = useState<MultiSourceReview | null>(initialReview ?? null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selfApprovalRefused, setSelfApprovalRefused] = useState<boolean>(initialSelfApprovalRefused ?? false);
+  const [handoverStatus, setHandoverStatus] = useState('');
+  const showHandover = !!isCaseLead && !caseClosed && !!onLeadChanged;
 
   useEffect(() => {
     if (initialReview !== undefined) return undefined;
@@ -894,11 +907,13 @@ export const ReviewStep: React.FC<{
   const submit = async (decision: 'approved' | 'rejected') => {
     setBusy(true);
     setError(null);
+    setSelfApprovalRefused(false);
     try {
       setReview(await api.reviewMultiSourceInvestigation(caseId, { decision, evidence_fingerprint: fingerprint, investigation_id: investigationId, note: note.trim() || undefined }));
       setNote('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The review could not be recorded.');
+      setSelfApprovalRefused(e instanceof ApiError && e.code === 'SELF_APPROVAL_REFUSED');
     } finally {
       setBusy(false);
     }
@@ -935,6 +950,24 @@ export const ReviewStep: React.FC<{
         <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)' }}>The report can be downloaded only after the case lead approves the current result.</p>
       )}
       {error && <p role="alert" style={{ margin: '8px 0 0' }}>{error}</p>}
+      {selfApprovalRefused && showHandover && (
+        <p style={{ margin: '8px 0 0' }}>
+          Another lead has to approve this run.{' '}
+          <button type="button" className="btn btn-secondary" onClick={focusLeadHandover}>Hand this case to another lead</button>
+        </p>
+      )}
+      {showHandover && onLeadChanged && (
+        <LeadHandover
+          caseId={caseId}
+          onHandedOver={(updated, newLead) => {
+            setSelfApprovalRefused(false);
+            setError(null);
+            setHandoverStatus(`Case handed to ${newLead.username}. You are now an investigator on this case.`);
+            onLeadChanged(updated);
+          }}
+        />
+      )}
+      <p role="status" aria-live="polite" style={{ margin: handoverStatus ? '8px 0 0' : 0 }}>{handoverStatus}</p>
     </section>
   );
 };
