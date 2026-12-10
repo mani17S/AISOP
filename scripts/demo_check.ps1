@@ -52,9 +52,10 @@ if ($Start) {
     $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"set OLLAMA_MODELS=D:\AISOP-External\ollama-models&& `"$ollama`" serve > $LogDir\ollama_serve.log 2>&1`""; CurrentDirectory = "D:\AISOP" }
     # Up to 60 s for the port AND for /api/tags to answer: 20 s was too short right after a stop (security audit 2026-12-07 follow-up).
     $ollamaReady = $false
-    for ($i = 0; $i -lt 60; $i++) {
+    $ollamaClock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($ollamaClock.Elapsed.TotalSeconds -lt 60) {
       if (Listening 11434) {
-        try { Invoke-RestMethod "http://127.0.0.1:11434/api/tags" -TimeoutSec 5 | Out-Null; $ollamaReady = $true; break } catch { }
+        try { Invoke-RestMethod "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 | Out-Null; $ollamaReady = $true; break } catch { }
       }
       Start-Sleep 1
     }

@@ -360,3 +360,15 @@ async def test_provider_failure_falls_back_to_the_deterministic_report():
     a = res.incidents[0]
     assert provider.calls == 1 and a.llm_status == "fallback:LLMConnectionError"
     assert a.llm_result.decision.value == "reject_to_fallback" and "## 2. Timeline" in a.markdown and res.ledger_ok
+
+
+@pytest.mark.anyio
+async def test_busy_refusal_is_not_recorded_as_a_provider_invocation():
+    """A call refused by the bounded wait queue never reached the model, so the ledger must not say it did (review of E-07)."""
+    from app.modules.ai.llm.exceptions import LLMBusyError
+
+    provider = ScriptedProvider(raise_exc=LLMBusyError("LLM busy: too many model calls are waiting (llm_busy)"))
+    res = await run_workflow(intrusion_chain(), ASSETS, provider)
+    assert res.incidents[0].llm_status == "fallback:LLMBusyError"
+    gate = [e for e in res.ledger if e["step"] == "LLM_GATE"][0]
+    assert gate["details"]["provider_invoked"] is False and res.ledger_ok

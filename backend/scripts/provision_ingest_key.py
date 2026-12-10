@@ -240,7 +240,7 @@ async def main_async(argv: list[str] | None = None) -> int:
             return 1
         if operation != "create":
             try:
-                await _owned_ingest_client(session, args.name)
+                owned_analyst, _owned_client = await _owned_ingest_client(session, args.name)
             except RuntimeError as exc:
                 print(f"[ERROR] {exc}", file=sys.stderr)
                 return 1
@@ -250,6 +250,8 @@ async def main_async(argv: list[str] | None = None) -> int:
         print(f"  Identity:        {ident['username']} ({ident['global_role']}), client '{ident['client_name']}'")
         if operation != "revoke":
             print(f"  Expires:         {f'{expires} days' if expires else 'never'}")
+        if operation == "rotate" and not owned_analyst.is_active:
+            print("  Note:            this integration is revoked; rotating re-enables it with the new key.")
         if args.dry_run:
             print("[DRY RUN] Checks passed. Nothing was written and no key was generated.")
             return 0

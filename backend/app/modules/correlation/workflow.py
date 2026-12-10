@@ -515,7 +515,7 @@ async def run_workflow(
         out = analysis.llm_result.output if analysis.llm_result else None
         ledger.append("LLM_GATE", {
             "incident": str(analysis.incident.incident_id), "verdict": analysis.assessment.verdict.value,
-            "provider_invoked": analysis.llm_status in ("validated",) or analysis.llm_status.startswith("fallback:"),
+            "provider_invoked": analysis.llm_status in ("validated",) or (analysis.llm_status.startswith("fallback:") and analysis.llm_status != "fallback:LLMBusyError"),
             "status": analysis.llm_status,
         })
         ledger.append("CLAIM_VERIFY", {
