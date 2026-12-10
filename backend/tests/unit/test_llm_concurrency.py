@@ -132,3 +132,87 @@ def test_a_cancelled_waiter_releases_its_queue_place(monkeypatch):
             await running
 
     asyncio.run(run())
+
+
+# ── Bounded queue wait time (security audit 2026-12-07, E-07 follow-up) ──────────────────────────────────────────────────────
+
+
+def test_default_queue_wait_is_bounded():
+    assert Settings(_env_file=None).LLM_MAX_QUEUE_WAIT_SECONDS == 30.0
+
+
+def test_queue_wait_must_be_positive_and_capped():
+    import pytest
+    from pydantic import ValidationError
+
+    for bad in (0, -1, 601):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, LLM_MAX_QUEUE_WAIT_SECONDS=bad)
+
+
+def _slow_running_then_waiter(hold: float, wait_limit: float, monkeypatch) -> tuple[object, int, int]:
+    """One call holds the only slot for `hold` s; a second waits at most `wait_limit` s. Returns (waiter outcome, model calls, waiting after)."""
+    monkeypatch.setattr(provider_module, "_configured_limit", lambda: 1)
+    monkeypatch.setattr(provider_module, "_configured_max_pending", lambda: 4)
+    monkeypatch.setattr(provider_module, "_configured_queue_wait", lambda: wait_limit)
+
+    async def run() -> tuple[object, int, int]:
+        calls = {"n": 0}
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            await asyncio.sleep(hold)
+            return _ok(request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            running = asyncio.create_task(OllamaProvider(model="qwen3:4b", client=client).generate(_request()))
+            await asyncio.sleep(0)
+            waiter = await asyncio.gather(OllamaProvider(model="qwen3:4b", client=client).generate(_request()), return_exceptions=True)
+            await running
+            waiting_after = provider_module._WAITING.get(asyncio.get_running_loop(), 0)
+            # The slot is free again: a later caller is served at once.
+            await OllamaProvider(model="qwen3:4b", client=client).generate(_request())
+        return waiter[0], calls["n"], waiting_after
+
+    return asyncio.run(run())
+
+
+def test_a_waiter_past_the_queue_wait_limit_gets_llm_busy_without_a_model_call(monkeypatch):
+    from app.modules.ai.llm.exceptions import LLMBusyError, safe_fallback_reason
+
+    outcome, model_calls, waiting_after = _slow_running_then_waiter(hold=0.3, wait_limit=0.05, monkeypatch=monkeypatch)
+    assert isinstance(outcome, LLMBusyError) and outcome.details.get("queue_wait_timeout") is True
+    assert safe_fallback_reason(outcome) == "LLM busy: too many model calls are waiting (llm_busy)"
+    assert model_calls == 2                                           # the running call and the later one; the timed-out waiter sent nothing
+    assert waiting_after == 0                                         # its queue place was freed
+
+
+def test_a_waiter_within_the_queue_wait_limit_is_served(monkeypatch):
+    outcome, model_calls, waiting_after = _slow_running_then_waiter(hold=0.05, wait_limit=5.0, monkeypatch=monkeypatch)
+    assert not isinstance(outcome, Exception)
+    assert model_calls == 3 and waiting_after == 0
+
+
+def test_timed_out_waiters_do_not_leak_slots_or_queue_places(monkeypatch):
+    from app.modules.ai.llm.exceptions import LLMBusyError
+
+    monkeypatch.setattr(provider_module, "_configured_limit", lambda: 1)
+    monkeypatch.setattr(provider_module, "_configured_max_pending", lambda: 2)
+    monkeypatch.setattr(provider_module, "_configured_queue_wait", lambda: 0.05)
+
+    async def run() -> tuple[list[object], int, bool]:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(0.2)
+            return _ok(request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            first = await asyncio.gather(
+                *[OllamaProvider(model="qwen3:4b", client=client).generate(_request()) for _ in range(3)], return_exceptions=True
+            )
+            loop = asyncio.get_running_loop()
+            # Both waiters timed out; the counter is back to zero and the single slot is free (not held by a timed-out waiter).
+            return list(first), provider_module._WAITING.get(loop, 0), provider_module._GATES[loop].locked()
+
+    first, waiting_after, locked = asyncio.run(run())
+    assert sum(isinstance(r, LLMBusyError) for r in first) == 2
+    assert waiting_after == 0 and locked is False

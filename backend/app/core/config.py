@@ -418,6 +418,16 @@ class Settings(BaseSettings):
             "once with LLMBusyError, so the caller shows the deterministic report instead of queueing for minutes. 0 = never wait."
         ),
     )
+    LLM_MAX_QUEUE_WAIT_SECONDS: float = Field(
+        default=30.0,
+        gt=0,
+        le=600,
+        description=(
+            "Longest a model call may wait for a free slot in this process (security audit 2026-12-07, E-07 follow-up). A caller "
+            "still waiting after this gets LLMBusyError, so it shows the deterministic report. The request timeout starts later, "
+            "when the call is sent."
+        ),
+    )
 
     ANALYSIS_WORKER_PROCESSES: int = Field(
         default=0,

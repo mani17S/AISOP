@@ -106,6 +106,12 @@ def _configured_max_pending() -> int:
     return max(0, int(get_settings().LLM_MAX_PENDING))
 
 
+def _configured_queue_wait() -> float:
+    from app.core.config import get_settings
+
+    return float(get_settings().LLM_MAX_QUEUE_WAIT_SECONDS)
+
+
 def _inference_gate() -> asyncio.Semaphore:
     """One gate per event loop, shared by every provider instance (the application builds a provider per request)."""
     loop = asyncio.get_running_loop()
@@ -216,7 +222,9 @@ class OllamaProvider:
         """
         Run one inference, waiting for a free slot first. The request timeout starts only once the call is sent. When the slots
         are taken and LLM_MAX_PENDING callers already wait, fail fast with LLMBusyError (no network call): the caller falls back
-        to the deterministic report instead of piling up open requests (security audit 2026-12-07, E-07).
+        to the deterministic report instead of piling up open requests (security audit 2026-12-07, E-07). A caller that waits
+        longer than LLM_MAX_QUEUE_WAIT_SECONDS gets LLMBusyError too. Timeout or cancellation while waiting frees the queue
+        place, and Semaphore.acquire returns a slot it was granted but did not take.
         """
         gate = _inference_gate()
         loop = asyncio.get_running_loop()
@@ -226,7 +234,13 @@ class OllamaProvider:
             raise LLMBusyError("Too many model calls are waiting for a free slot.", details={"reason": "llm_busy"})
         _WAITING[loop] = waiting + 1
         try:
-            await gate.acquire()
+            async with asyncio.timeout(_configured_queue_wait()):
+                await gate.acquire()
+        except TimeoutError:
+            logger.warning("LLM call refused: no inference slot became free within the queue-wait limit")
+            raise LLMBusyError(
+                "No model slot became free within the queue-wait limit.", details={"reason": "llm_busy", "queue_wait_timeout": True}
+            ) from None
         finally:
             _WAITING[loop] -= 1
         try:
