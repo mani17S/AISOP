@@ -50,7 +50,15 @@ if ($Start) {
     # The demo models (qwen2.5:1.5b, nomic-embed-text) live in this folder, not in the default Ollama model folder.
     $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"set OLLAMA_MODELS=D:\AISOP-External\ollama-models&& `"$ollama`" serve > $LogDir\ollama_serve.log 2>&1`""; CurrentDirectory = "D:\AISOP" }
-    for ($i = 0; $i -lt 20 -and -not (Listening 11434); $i++) { Start-Sleep 1 }
+    # Up to 60 s for the port AND for /api/tags to answer: 20 s was too short right after a stop (security audit 2026-12-07 follow-up).
+    $ollamaReady = $false
+    for ($i = 0; $i -lt 60; $i++) {
+      if (Listening 11434) {
+        try { Invoke-RestMethod "http://127.0.0.1:11434/api/tags" -TimeoutSec 5 | Out-Null; $ollamaReady = $true; break } catch { }
+      }
+      Start-Sleep 1
+    }
+    if (-not $ollamaReady) { "WARNING: Ollama did not answer /api/tags on 127.0.0.1:11434 within 60 s (see $LogDir\ollama_serve.log)" }
   }
   if (-not (Listening $FrontendPort)) {
     $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"cd /d D:\AISOP\frontend && set AISOP_API_PROXY=http://127.0.0.1:$Port&& npm run dev -- --port $FrontendPort > $LogDir\vite$FrontendPort.log 2>&1`""; CurrentDirectory = "D:\AISOP\frontend" }
