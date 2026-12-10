@@ -19,6 +19,7 @@ import httpx
 from app.core.logging import redact_sensitive_data
 from app.modules.ai.llm.exceptions import (
     RESPONSE_TOO_LARGE,
+    LLMBusyError,
     LLMConnectionError,
     LLMError,
     LLMModelNotFoundError,
@@ -89,12 +90,20 @@ def _too_large(details: dict[str, Any]) -> LLMResponseError:
 
 
 _GATES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+#: Callers currently waiting for the gate, per event loop (bounded by LLM_MAX_PENDING; security audit 2026-12-07, E-07).
+_WAITING: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, int]" = weakref.WeakKeyDictionary()
 
 
 def _configured_limit() -> int:
     from app.core.config import get_settings
 
     return max(1, int(get_settings().LLM_MAX_CONCURRENCY))
+
+
+def _configured_max_pending() -> int:
+    from app.core.config import get_settings
+
+    return max(0, int(get_settings().LLM_MAX_PENDING))
 
 
 def _inference_gate() -> asyncio.Semaphore:
@@ -204,9 +213,26 @@ class OllamaProvider:
         return payload
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        """Run one inference, waiting for a free slot first. The request timeout starts only once the call is sent."""
-        async with _inference_gate():
+        """
+        Run one inference, waiting for a free slot first. The request timeout starts only once the call is sent. When the slots
+        are taken and LLM_MAX_PENDING callers already wait, fail fast with LLMBusyError (no network call): the caller falls back
+        to the deterministic report instead of piling up open requests (security audit 2026-12-07, E-07).
+        """
+        gate = _inference_gate()
+        loop = asyncio.get_running_loop()
+        waiting = _WAITING.get(loop, 0)
+        if gate.locked() and waiting >= _configured_max_pending():
+            logger.warning("LLM call refused: all inference slots are busy and the wait queue is full", waiting=waiting)
+            raise LLMBusyError("Too many model calls are waiting for a free slot.", details={"reason": "llm_busy"})
+        _WAITING[loop] = waiting + 1
+        try:
+            await gate.acquire()
+        finally:
+            _WAITING[loop] -= 1
+        try:
             return await self._generate_unguarded(request)
+        finally:
+            gate.release()
 
     async def _generate_unguarded(self, request: LLMRequest) -> LLMResponse:
         """

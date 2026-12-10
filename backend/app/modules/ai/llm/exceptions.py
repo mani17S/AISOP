@@ -36,6 +36,10 @@ class LLMConnectionError(LLMError):
     """Raised when the LLM provider daemon is unreachable, connection is refused, or network fails."""
 
 
+class LLMBusyError(LLMConnectionError):
+    """Raised at once, without a network call, when too many model calls already wait for a slot (bounded queue, audit E-07)."""
+
+
 class LLMTimeoutError(LLMError):
     """Raised when an inference or health request exceeds the configured timeout threshold."""
 
@@ -85,6 +89,8 @@ def safe_fallback_reason(exc: BaseException) -> str:
     """
     if isinstance(exc, LLMTimeoutError):
         return "LLM inference timed out (llm_timeout)"
+    if isinstance(exc, LLMBusyError):
+        return "LLM busy: too many model calls are waiting (llm_busy)"
     if isinstance(exc, LLMConnectionError):
         return "LLM provider unavailable (llm_unavailable)"
     if isinstance(exc, LLMDisabledError):

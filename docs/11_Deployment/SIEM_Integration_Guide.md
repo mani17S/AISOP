@@ -45,7 +45,29 @@ Why one key per sensor, not one shared key:
 - **Independence.** When AISOP decides whether two pieces of evidence corroborate each other, it counts distinct (submitter, source) pairs. Two sources sent through one shared key count as **one** submitter, and the sufficiency gate caps such evidence (reason code `SAME_SUBMITTER_ONLY`). Separate keys let genuinely separate sensors count as separate; a shared key quietly weakens every verdict.
 - **Containment.** A leaked key can be revoked for one sensor without stopping the others, and the Security page shows which key was used from where.
 
-**How keys are created today (gap, stated plainly).** A key is an `analysts` row with `global_role = ingest` plus an `analyst_api_clients` row holding the token prefix and the SHA-256 of the token (the plaintext is shown once and never stored). AISOP does not yet ship a general command for issuing a named key per sensor: the existing scripts (`backend/scripts/provision_demo_identities.py`, `provision_role_demo_keys.py`) create fixed demo identities only. A per-sensor provisioning command is **PROPOSED** and not implemented. Until it exists, keys must be created by the operator following the same pattern as those scripts, one identity per sensor with an expiry date. Configured static keys (`API_AUTH_KEYS` with `API_AUTH_ALLOW_LEGACY_KEYS=true`) also work and are recorded as `config:<name>`, but they have no role, no expiry and no revocation without a restart; use them only if you cannot create database keys.
+A key is an `analysts` row with `global_role = ingest` plus an `analyst_api_clients` row holding the token prefix and the SHA-256 of the token (the plaintext is shown once and never stored). Create one per integration with the command below; the demo scripts (`backend/scripts/provision_demo_identities.py`, `provision_role_demo_keys.py`) create fixed demo identities only.
+
+### One key per integration
+
+`backend/scripts/provision_ingest_key.py` creates, rotates or revokes ONE `ingest` identity for a named integration. Run it from the repository root against the deployment's own database (it uses the backend's normal `DATABASE_URL`):
+
+```powershell
+# Check first: read-only, writes nothing and generates no key
+.venv\Scripts\python.exe backend\scripts\provision_ingest_key.py --name splunk-prod --dry-run
+# Create (asks for "yes"; key valid 90 days by default, --expires-in-days 0 = never)
+.venv\Scripts\python.exe backend\scripts\provision_ingest_key.py --name splunk-prod --expires-in-days 90
+# New key for the same integration; the old key stops working at once, IDs and history are kept
+.venv\Scripts\python.exe backend\scripts\provision_ingest_key.py --name splunk-prod --rotate
+# Disable the integration's key (no record is deleted)
+.venv\Scripts\python.exe backend\scripts\provision_ingest_key.py --name splunk-prod --revoke
+```
+
+- The name is 2 to 48 characters: lower-case letters, digits and inner hyphens. It becomes the client name (`splunk-prod`, shown as the submitter) and the account `ingest-splunk-prod`.
+- The key is generated with Python's `secrets` module in the canonical format `aisop_live_<16 hex>_<64 hex>` and printed **exactly once**. Only its prefix and SHA-256 are stored; it cannot be recovered later. Copy it straight into the integration's secret store.
+- An existing name is refused, also after revocation: rotate it, or pick a new name. `--rotate` and `--revoke` change only an identity with the `ingest` role whose key belongs to it; they never touch an analyst account.
+- Every write needs an interactive `yes` unless `--yes` is given; each operation is one transaction.
+
+Configured static keys (`API_AUTH_KEYS` with `API_AUTH_ALLOW_LEGACY_KEYS=true`) also work and are recorded as `config:<name>`, but they have no role, no expiry and no revocation without a restart; use them only if you cannot create database keys.
 
 Keep each key in the sender's own secret store (Splunk storage/passwords, Azure Key Vault, a root-owned file on the Wazuh manager). Every example below reads the key from an environment variable or a file. **Never paste a key into a configuration file that is checked in, shared or printed.**
 

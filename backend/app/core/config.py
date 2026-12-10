@@ -405,6 +405,15 @@ class Settings(BaseSettings):
             "callers wait here instead of all running together and all timing out. Raise it only for a server with spare capacity."
         ),
     )
+    LLM_MAX_PENDING: int = Field(
+        default=4,
+        ge=0,
+        le=64,
+        description=(
+            "Most model calls that may wait for a free slot in this process (security audit 2026-12-07, E-07). One more is refused at "
+            "once with LLMBusyError, so the caller shows the deterministic report instead of queueing for minutes. 0 = never wait."
+        ),
+    )
 
     ANALYSIS_WORKER_PROCESSES: int = Field(
         default=0,
