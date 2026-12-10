@@ -13,7 +13,10 @@
 .PARAMETER Username
     Database user for pg_dump execution. Default: 'aisop'.
 .PARAMETER BackupDir
-    Destination directory on host for backup artifacts. Default: '<repo_root>/backups'.
+    Destination directory on host for backup artifacts. Default: 'D:\AISOP-Backups\db_backups', outside the
+    repository so a dump (evidence, analyst records, key hashes, audit log) cannot be committed by 'git add'
+    (security audit 2026-12-07, B-12/E-08). A directory inside the repository is still accepted but warned about.
+    Dumps are NOT encrypted by this script; see docs/11_Deployment/Deployment_Guide.md section 2.6.
 .PARAMETER CustomTag
     Optional identifier appended to the backup filename.
 .PARAMETER DryRun
@@ -76,7 +79,13 @@ Write-Host "============================================================" -Foreg
 # ── 1. Resolve Paths ───────────────────────────────────────────────────────
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($BackupDir)) {
-    $BackupDir = Join-Path $RepoRoot "backups"
+    $BackupDir = "D:\AISOP-Backups\db_backups"
+}
+$sep = [System.IO.Path]::DirectorySeparatorChar
+$repoFull = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd("\", "/") + $sep
+$backupFull = [System.IO.Path]::GetFullPath($BackupDir).TrimEnd("\", "/") + $sep
+if ($backupFull.StartsWith($repoFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Warning "Backup directory is inside the repository ($BackupDir). Dumps hold evidence and account data; keep them out of git (D:\AISOP-Backups)."
 }
 
 Write-Host "[1/6] Validating backup destination..." -ForegroundColor Gray

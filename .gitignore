@@ -37,3 +37,7 @@ frontend/tests/*.test.mjs
 frontend/vite.config.ts.timestamp-*.mjs
 video/out/
 data/feeds/
+# Database dumps never belong in the repository (security audit 2026-12-07, B-12/E-08); default output is D:\AISOP-Backups\db_backups
+/backups/
+*.dump
+*.dump.*

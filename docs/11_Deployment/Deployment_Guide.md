@@ -20,7 +20,7 @@ flowchart TD
     subgraph "Host Environment"
         App["AISOP Backend / Frontend"]
         BackupScript["scripts/backup_postgres.ps1"]
-        BackupStore["backups/ (Host Directory)"]
+        BackupStore["D:\AISOP-Backups\db_backups (outside the repository)"]
     end
     subgraph "Docker Container: aisop-postgres"
         PG["PostgreSQL 17.x Engine"]
@@ -59,7 +59,7 @@ pwsh -File .\scripts\backup_postgres.ps1
 ```
 
 #### Optional Parameters:
-- `-BackupDir <Path>`: Specify an alternate host destination directory (Default: `<repo_root>\backups`).
+- `-BackupDir <Path>`: Specify an alternate host destination directory (Default: `D:\AISOP-Backups\db_backups`, outside the repository; a directory inside the repository is accepted but warned about. `/backups/`, `*.dump` and `*.dump.*` are git-ignored; security audit 2026-12-07, B-12/E-08).
 - `-CustomTag <String>`: Append an operational tag (e.g., `pre-upgrade`, `weekly-snapshot`).
 - `-DryRun`: Validate parameters and container health without invoking `pg_dump`.
 
@@ -79,7 +79,7 @@ Immediately following backup creation, verify the artifact on the host:
 
 ```powershell
 # Verify SHA-256 checksum matches
-$dumpFile = "backups\aisop_aisop_dev_20261101_002500.dump"
+$dumpFile = "D:\AISOP-Backups\db_backups\aisop_aisop_dev_20261101_002500.dump"
 $expectedHash = (Get-Content "$dumpFile.sha256").Split(" ")[0]
 $actualHash = (Get-FileHash -Path $dumpFile -Algorithm SHA256).Hash.ToLowerInvariant()
 
@@ -89,6 +89,19 @@ if ($expectedHash -eq $actualHash) {
     Write-Error "[CORRUPT] Hash Mismatch! Expected $expectedHash, got $actualHash"
 }
 ```
+
+### 2.6 Encryption at rest and checksum placement (PROPOSED, not implemented)
+**Status: PROPOSED** (security audit 2026-12-07, B-12/E-08). `backup_postgres.ps1` writes the dump **unencrypted**. A dump holds all evidence, analyst records, API key hashes and the audit log, so anyone who can read the backup folder can read all of it. The SHA-256 sidecar sits beside the dump: it detects corruption, not deliberate tampering, because whoever can replace the dump can replace the sidecar too.
+
+What is in place now: the default folder is outside the repository and the dump patterns are git-ignored, so a dump is not published by `git add`. Nothing else protects it.
+
+Options considered (no new dependency was added; each needs an owner decision):
+1. **Recommended: an encrypted volume for the backup folder, BitLocker on drive D: (or a BitLocker-encrypted VHDX mounted only for backups).** Built into Windows, no change to the script, protects the dump, its sidecars and the other material under `D:\AISOP-Backups`. It protects against a lost disk or offline copy, not against a process running as the owner. Owner action; BitLocker availability depends on the Windows edition (Home has device encryption only on supported hardware).
+2. **Per-file encryption in the script with .NET `System.Security.Cryptography.AesGcm`** (already in PowerShell 7, no dependency). Technically possible, but the key is the problem: it must not sit beside the dump or in the repository, and losing it makes every backup unrecoverable. Needs a key-custody decision (for example DPAPI `ProtectedData` tied to the owner's Windows account, which then makes restore on another machine impossible) and a restore-drill update (`scripts/restore_drill.ps1`). Not implemented: home-made file encryption without that decision would give a false sense of protection.
+3. **age or GnuPG public-key encryption of each dump.** Standard, the private key can stay offline; it is a new tool, so it needs owner approval under the no-new-dependency rule.
+4. **EFS (`cipher /e`) on the backup folder.** Built in, transparent to the owner's account; ties the data to that account's certificate (back it up), and is not available on Windows Home.
+
+Also recommended with any option: write the `.sha256` value to a second location (for example the append-only `D:\AISOP-Backups\audit_anchors` log used by `anchor_audit_chain.ps1`) so a replaced dump is detectable, and restrict the folder ACL to the owner account (audit E-10).
 
 ---
 
@@ -125,7 +138,7 @@ docker exec -t aisop-postgres psql -U aisop -d aisop_recovery_disposable -c "CRE
 Copy the verified `.dump` file into the container's temporary directory:
 
 ```bash
-docker cp "backups/aisop_aisop_dev_20261101_002500.dump" aisop-postgres:/tmp/restore_candidate.dump
+docker cp "D:\AISOP-Backups\db_backups\aisop_aisop_dev_20261101_002500.dump" aisop-postgres:/tmp/restore_candidate.dump
 ```
 
 #### Step 4: Execute `pg_restore`
@@ -283,10 +296,10 @@ In the event of complete container or volume destruction:
    docker inspect --format '{{.State.Health.Status}}' aisop-postgres
    # Wait until output is 'healthy'
    ```
-3. Locate the most recent verified backup file and sidecar checksum in `backups/`.
+3. Locate the most recent verified backup file and sidecar checksum in `D:\AISOP-Backups\db_backups`.
 4. Validate the SHA-256 checksum:
    ```powershell
-   Get-FileHash -Path "backups\<filename>.dump" -Algorithm SHA256
+   Get-FileHash -Path "D:\AISOP-Backups\db_backups\<filename>.dump" -Algorithm SHA256
    ```
 5. Follow Section 3.2 to restore the database.
 6. Run Section 4 validation checklist to certify service resumption.
