@@ -139,6 +139,38 @@ svc_logger = logger.bind(component="case_service")
 MAX_EVIDENCE_PER_SYNTHESIS = MAX_EVIDENCE_PER_RUN
 
 
+def evidence_snapshot_sha256(rows: Any) -> str:
+    """
+    SEC-D24 evidence snapshot fingerprint over (normalized event, case link) rows: the normalized fields the case path reasons over
+    plus the stored raw digest. Used for the synthesis re-check and (C-02) stored in the synthesis audit row, so the evidence
+    integrity check can detect a later change to normalized fields, which no raw digest covers.
+    """
+    items = []
+    for ev, link in rows:
+        raw_hash = ev.raw_evidence.sha256_hash if ev.raw_evidence and ev.raw_evidence.sha256_hash else ("0" * 64)
+        source_id = (
+            ev.raw_evidence.source_identifier
+            if ev.raw_evidence and ev.raw_evidence.source_identifier
+            else (getattr(ev, "source_identifier", None) or ev.provider or "unknown")
+        )
+        ts = ev.event_timestamp
+        items.append({
+            "evidence_id": str(ev.id),
+            "link_id": str(link.id),
+            "event_id": str(ev.event_id),
+            "event_type": str(ev.event_type),
+            "action": str(ev.action),
+            "outcome": str(ev.outcome or "unknown"),
+            "severity": str(ev.severity or "informational"),
+            "timestamp": ts.isoformat() if ts else "",
+            "source_identifier": str(source_id),
+            "raw_hash": str(raw_hash),
+            "normalized_payload": dict(ev.normalized_payload or {}),
+        })
+    items.sort(key=lambda x: x["evidence_id"])
+    return hashlib.sha256(canonicalize_payload(items).encode("utf-8")).hexdigest().lower()
+
+
 def _is_unlinked_or_missing_hash(sha256_str: str | None) -> bool:
     """Predicate to check if sha256 is unlinked, missing, empty, or 64-zero sentinel."""
     if not sha256_str:
@@ -1468,40 +1500,8 @@ class CaseService:
             observation_by_event = {o.key: o for o in domain_observations}
 
             # Compute Evidence Snapshot & Content Fingerprint (SEC-D24-002 & SEC-D24-004)
-            snapshot_items = []
-            phase_a_evidence_ids_set = set()
-            for ev, link in orm_rows:
-                phase_a_evidence_ids_set.add(ev.id)
-                raw_hash = (
-                    ev.raw_evidence.sha256_hash
-                    if ev.raw_evidence and ev.raw_evidence.sha256_hash
-                    else ("0" * 64)
-                )
-                source_id = (
-                    ev.raw_evidence.source_identifier
-                    if ev.raw_evidence and ev.raw_evidence.source_identifier
-                    else (getattr(ev, "source_identifier", None) or ev.provider or "unknown")
-                )
-                ts = ev.event_timestamp
-                ts_iso = ts.isoformat() if ts else ""
-                snapshot_items.append({
-                    "evidence_id": str(ev.id),
-                    "link_id": str(link.id),
-                    "event_id": str(ev.event_id),
-                    "event_type": str(ev.event_type),
-                    "action": str(ev.action),
-                    "outcome": str(ev.outcome or "unknown"),
-                    "severity": str(ev.severity or "informational"),
-                    "timestamp": ts_iso,
-                    "source_identifier": str(source_id),
-                    "raw_hash": str(raw_hash),
-                    "normalized_payload": dict(ev.normalized_payload or {}),
-                })
-
-            snapshot_items.sort(key=lambda x: x["evidence_id"])
-            canonical_evidence_json = canonicalize_payload(snapshot_items)
-            phase_a_evidence_fingerprint = hashlib.sha256(canonical_evidence_json.encode("utf-8")).hexdigest().lower()
-            phase_a_evidence_ids = frozenset(phase_a_evidence_ids_set)
+            phase_a_evidence_fingerprint = evidence_snapshot_sha256(orm_rows)
+            phase_a_evidence_ids = frozenset(ev.id for ev, _link in orm_rows)
 
             # Build context_events and extracted_entities_for_ti
             context_events: list[ContextEventItem] = []
@@ -1897,37 +1897,7 @@ class CaseService:
                 )
 
             # Re-compute evidence content & mutation fingerprint (SEC-D24-004)
-            c_snapshot_items = []
-            for ev, link in c_orm_rows:
-                raw_hash = (
-                    ev.raw_evidence.sha256_hash
-                    if ev.raw_evidence and ev.raw_evidence.sha256_hash
-                    else ("0" * 64)
-                )
-                source_id = (
-                    ev.raw_evidence.source_identifier
-                    if ev.raw_evidence and ev.raw_evidence.source_identifier
-                    else (getattr(ev, "source_identifier", None) or ev.provider or "unknown")
-                )
-                ts = ev.event_timestamp
-                ts_iso = ts.isoformat() if ts else ""
-                c_snapshot_items.append({
-                    "evidence_id": str(ev.id),
-                    "link_id": str(link.id),
-                    "event_id": str(ev.event_id),
-                    "event_type": str(ev.event_type),
-                    "action": str(ev.action),
-                    "outcome": str(ev.outcome or "unknown"),
-                    "severity": str(ev.severity or "informational"),
-                    "timestamp": ts_iso,
-                    "source_identifier": str(source_id),
-                    "raw_hash": str(raw_hash),
-                    "normalized_payload": dict(ev.normalized_payload or {}),
-                })
-
-            c_snapshot_items.sort(key=lambda x: x["evidence_id"])
-            c_canonical_json = canonicalize_payload(c_snapshot_items)
-            current_evidence_fingerprint = hashlib.sha256(c_canonical_json.encode("utf-8")).hexdigest().lower()
+            current_evidence_fingerprint = evidence_snapshot_sha256(c_orm_rows)
 
             if current_evidence_fingerprint != phase_a_evidence_fingerprint:
                 svc_logger.warning("Synthesis discarded: evidence content or link attributes mutated during inference", case_id=str(case_id))
@@ -1952,6 +1922,10 @@ class CaseService:
                 "model_name": actual_model,
                 "target_model": target_model,
                 "output_sha256": output_sha256,
+                # C-02: what the evidence integrity check compares later (normalized fields are outside every raw digest).
+                "evidence_snapshot_sha256": current_evidence_fingerprint,
+                "time_window_start": request.time_window_start.isoformat() if request.time_window_start else None,
+                "time_window_end": request.time_window_end.isoformat() if request.time_window_end else None,
             }
             audit_details.update(assessment.audit_details())
             if fallback_reason:
