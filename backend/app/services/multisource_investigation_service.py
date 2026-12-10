@@ -64,6 +64,7 @@ from app.modules.correlation.workflow import WORKFLOW_VERSION, IncidentAnalysis,
 from app.services import analysis_executor
 from app.services.attack_reference_service import resolve_attack_reference
 from app.modules.correlation.mitre import MAPPING_VERSION as _LEGACY_MAPPING_VERSION  # noqa: F401
+from app.modules.evidence.hasher import compute_sha256
 from app.modules.evidence_domains.bridge import is_dated, is_machine
 from app.modules.evidence_domains.model import submitter_key
 from app.modules.evidence_domains.ti import IndicatorProvider
@@ -271,6 +272,22 @@ class MultiSourceInvestigationService:
         for event_id, digest in (await session.execute(stmt)).all():
             pairs.setdefault(event_id, (str(event_id), digest or ""))
         return list(pairs.values())
+
+    @staticmethod
+    async def _stored_digests_hold(session: AsyncSession, case_id: uuid.UUID) -> bool:
+        """
+        B-07: the fingerprint is built from the digests stored beside the raw records, so a raw record rewritten without its digest
+        would still look unchanged. Before a release, every preserved raw record of the case is re-hashed and compared with its
+        stored digest (the same computation as the evidence integrity check). Read-only; writes no audit row of its own.
+        """
+        rows = (await session.execute(
+            select(RawEvidence.sha256_hash, RawEvidence.raw_payload)
+            .select_from(NormalizedEventModel)
+            .join(CaseEvidenceModel, NormalizedEventModel.id == CaseEvidenceModel.evidence_id)
+            .join(RawEvidence, NormalizedEventModel.raw_evidence_id == RawEvidence.id)
+            .where(CaseEvidenceModel.case_id == case_id)
+        )).all()
+        return await asyncio.to_thread(lambda: all(compute_sha256(payload) == digest for digest, payload in rows))
 
     @staticmethod
     def fingerprint(rows: list[NormalizedEventModel], use_llm: bool) -> str:
@@ -535,6 +552,8 @@ class MultiSourceInvestigationService:
         text = approved_bytes(mine) if mine else None
         if current != fingerprint or state["state"] != "approved" or text is None:
             raise ExportNotApproved("Export refused: the case lead has not approved this rule for the current evidence.")
+        if not await self._stored_digests_hold(session, case_id):  # B-07
+            raise ExportNotApproved("Export refused: a preserved raw record no longer matches its recorded SHA-256.")
         session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=DETECTION_EXPORT_ACTION, details={"rule_sha256": rule_sha256, "investigation_audit_id": str(latest.id),
@@ -685,6 +704,8 @@ class MultiSourceInvestigationService:
         review = await self._review_view(session, case_id, latest, stale)
         if review["state"] != "approved":
             raise ExportNotApproved(f"Export refused: review state is {review['state']}.")
+        if not await self._stored_digests_hold(session, case_id):  # B-07
+            raise ExportNotApproved("Export refused: a preserved raw record no longer matches its recorded SHA-256.")
         parts = [
             "# AISOP investigation report (approved)",
             f"Approved by {review['reviewed_by']} at {review['reviewed_at']}. Investigation run by {review.get('run_by')}. Evidence fingerprint {stored_fp}.",
