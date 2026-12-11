@@ -7,6 +7,7 @@
 #   ADR-002: No ChromaDB — pgvector in PostgreSQL.
 #   ADR-003: Python >= 3.12.
 #   P0.3:    No torch/sentence-transformers — Ollama embeddings.
+#   ADR-015: cryptography — approved by the owner 2026-12-11 for encrypting TOTP secrets (AES-GCM), ADR-015 option 1.
 
 # ── Backend Framework ──────────────────────────
 fastapi>=0.115,<1.0
@@ -28,6 +29,7 @@ jinja2>=3.1
 
 # ── Security ───────────────────────────────────
 bcrypt>=4.0
+cryptography>=49
 
 # ── Logging ────────────────────────────────────
 loguru>=0.7
