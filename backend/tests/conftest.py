@@ -220,7 +220,7 @@ def assert_target_is_marked_disposable(conn_str: str) -> None:
                 raise RuntimeError("FAIL-CLOSED: alembic_version is missing; the schema must already be at head (tests never migrate).")
             cur.execute("SELECT version_num FROM alembic_version")
             revs = [r[0] for r in cur.fetchall()]
-            if revs != ["0009_security_alert_acks"]:  # current Alembic head (0009 since 2026-12-11; was 0008)
+            if revs != ["0010_analyst_totp"]:  # current Alembic head (0010 since 2026-12-11; was 0009)
                 raise RuntimeError("FAIL-CLOSED: the schema is not at the single expected head revision.")
     except RuntimeError:
         raise

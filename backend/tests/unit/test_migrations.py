@@ -56,7 +56,7 @@ def test_alembic_config_discovery(alembic_config: Config):
 
     heads = script_dir.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0009_security_alert_acks"
+    assert heads[0] == "0010_analyst_totp"
 
 
 def test_target_metadata_tables():

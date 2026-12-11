@@ -201,6 +201,14 @@ DOMAIN_CODES: frozenset[str] = frozenset(
         "REPORT_PARAMETER_INVALID",
         "EVIDENCE_PERSISTENCE_FAILED",
         "SELF_APPROVAL_REFUSED",
+        # ADR-015 option 1: TOTP step-up for sensitive actions
+        "MFA_CODE_REQUIRED",
+        "MFA_CODE_INVALID",
+        "MFA_ENROLMENT_REQUIRED",
+        "MFA_NOT_CONFIGURED",
+        "MFA_ALREADY_ENABLED",
+        "MFA_NOT_ENROLLED",
+        "MFA_TOO_MANY_ATTEMPTS",
     }
 )
 

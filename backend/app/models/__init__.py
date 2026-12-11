@@ -11,6 +11,7 @@ from app.models.case import (
 )
 from app.models.evidence import ExtractedEntityModel, NormalizedEventModel, RawEvidence
 from app.models.knowledge import KnowledgeEmbedding
+from app.models.mfa import AnalystTotpModel
 from app.models.security_event import ApiKeySightingModel, SecurityAlertAcknowledgementModel, SecurityEventModel
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "SecurityEventModel",
     "ApiKeySightingModel",
     "SecurityAlertAcknowledgementModel",
+    "AnalystTotpModel",
 ]

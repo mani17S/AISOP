@@ -306,6 +306,24 @@ class Settings(BaseSettings):
         default=20, gt=0, description="Per-credential allowance for LLM-capable synthesis and report-export endpoints"
     )
 
+    # ── Step-up second factor (ADR-015 option 1, TOTP) ───────────
+    MFA_STEP_UP_ENFORCEMENT: Literal["off", "enrolled", "required"] = Field(
+        default="enrolled",
+        description=(
+            "Who must send a TOTP code (header X-AISOP-TOTP) for sensitive actions (multi-source review and export, detection review "
+            "and export, lead transfer). 'off' = nobody; 'enrolled' (default) = only analysts who enabled TOTP; 'required' = every "
+            "human analyst, and one who has not enrolled is refused (403 MFA_ENROLMENT_REQUIRED)."
+        ),
+    )
+    TOTP_ENCRYPTION_KEY: SecretStr | None = Field(
+        default=None,
+        description=(
+            "Base64 of 32 random bytes; encrypts stored TOTP secrets (AES-GCM). Needed only to enrol or to check a code: without it "
+            "those answer 503 MFA_NOT_CONFIGURED and everything else works. Set only in the host's environment and back it up "
+            "separately from the database (losing it means every analyst must re-enrol)."
+        ),
+    )
+
     @field_validator("API_AUTH_KEYS", mode="before")
     @classmethod
     def _parse_api_auth_keys(cls, v: Any) -> list[str]:

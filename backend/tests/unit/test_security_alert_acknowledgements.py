@@ -197,9 +197,9 @@ def _alembic() -> Config:
     return Config(str(ini if ini.exists() else BACKEND.parent / "alembic.ini"))
 
 
-def test_migration_is_the_single_head_chained_on_0008():
+def test_migration_is_chained_on_0008_and_followed_by_0010():
     script = ScriptDirectory.from_config(_alembic())
-    assert script.get_heads() == [REVISION]
+    assert script.get_revision(REVISION).nextrev == {"0010_analyst_totp"}  # 0010 (TOTP step-up, 2026-12-11) follows; 0009 itself is unchanged
     assert script.get_revision(REVISION).down_revision == "0008_adr025_audit_hash_chain"
     assert len(REVISION) <= 32
     spec = importlib.util.spec_from_file_location("mig0009", MIGRATION)

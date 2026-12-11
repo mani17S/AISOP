@@ -25,7 +25,7 @@ from app.models.evidence import NormalizedEventModel, RawEvidence
 from tests import conftest as C
 
 TESTS = Path(__file__).resolve().parents[1]
-HEAD = "0009_security_alert_acks"  # must equal the head pinned in conftest.assert_target_is_marked_disposable
+HEAD = "0010_analyst_totp"  # must equal the head pinned in conftest.assert_target_is_marked_disposable
 
 
 # ---------------------------------------------------------------- fake psycopg: records SQL, returns scripted answers

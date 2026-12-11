@@ -500,7 +500,7 @@ class MultiSourceInvestigationService:
     async def review_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst,
                                rule_sha256: str, decision: str, note: Optional[str],
                                investigation_id: uuid.UUID, evidence_fingerprint: str,
-                               break_glass_reason: Optional[str] = None) -> dict[str, Any]:
+                               break_glass_reason: Optional[str] = None, mfa: Optional[str] = None) -> dict[str, Any]:
         """The case lead's decision on one exact candidate rule text (ADR-012 DE-5). Append-only audit row.
         ADR-026: rules are derived from the run, so the approver must not be the analyst who started it (break-glass excepted)."""
         case = (await session.execute(select(CaseModel).where(CaseModel.id == case_id))).scalars().first()
@@ -527,7 +527,8 @@ class MultiSourceInvestigationService:
             action=DETECTION_REVIEW_ACTION,
             details={"rule_sha256": rule_sha256, "rule_id": cand["rule"]["id"], "technique_id": cand["technique_id"],
                      "decision": decision, "note": clean_note(note), "sigma_yaml": cand["sigma_yaml"],
-                     "investigation_audit_id": out["investigation_id"], "evidence_fingerprint": out["evidence_fingerprint"], **duties},
+                     "investigation_audit_id": out["investigation_id"], "evidence_fingerprint": out["evidence_fingerprint"], **duties,
+                     **_mfa_detail(mfa)},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -538,7 +539,8 @@ class MultiSourceInvestigationService:
             raise PersistenceFailed("Audit logging failed; the review was not stored.") from None
         return review_state(await self._detection_reviews(session, case_id), rule_sha256, out["investigation_id"], out["evidence_fingerprint"])
 
-    async def export_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, rule_sha256: str) -> dict[str, Any]:
+    async def export_detection(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, rule_sha256: str,
+                               mfa: Optional[str] = None) -> dict[str, Any]:
         """The exact approved rule bytes, only while the approval covers the current run and evidence. Audited."""
         latest = await self._latest(session, case_id)
         if latest is None:
@@ -557,7 +559,8 @@ class MultiSourceInvestigationService:
         session.add(CaseAuditEventModel(
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=DETECTION_EXPORT_ACTION, details={"rule_sha256": rule_sha256, "investigation_audit_id": str(latest.id),
-                                                     "run_by": mine.get("runner"), "break_glass": bool(mine.get("break_glass"))},
+                                                     "run_by": mine.get("runner"), "break_glass": bool(mine.get("break_glass")),
+                                                     **_mfa_detail(mfa)},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -654,6 +657,7 @@ class MultiSourceInvestigationService:
         investigation_id: uuid.UUID,
         note: Optional[str],
         break_glass_reason: Optional[str] = None,
+        mfa: Optional[str] = None,
     ) -> dict[str, Any]:
         """Record the lead's decision on the latest stored investigation, which must be the run the lead names. Append-only.
         ADR-026: the approver must not be the analyst who started that run (security-admin break-glass excepted, recorded)."""
@@ -678,7 +682,7 @@ class MultiSourceInvestigationService:
             id=uuid.uuid4(), case_id=case_id, actor_analyst_id=actor.analyst_id, actor_username=actor.username,
             action=MULTISOURCE_REVIEW_ACTION, context_sha256=latest.context_sha256,
             details={"decision": decision, "note": clean_note, "evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id),
-                     **duties},
+                     **duties, **_mfa_detail(mfa)},
             created_at=now,
         ))
         try:
@@ -689,7 +693,8 @@ class MultiSourceInvestigationService:
             raise PersistenceFailed("Audit logging failed; the review was not stored.") from None
         return await self._review_view(session, case_id, latest, False)
 
-    async def export_report(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, privacy_safe: bool = False) -> dict[str, Any]:
+    async def export_report(self, *, session: AsyncSession, case_id: uuid.UUID, actor: AuthenticatedAnalyst, privacy_safe: bool = False,
+                            mfa: Optional[str] = None) -> dict[str, Any]:
         """
         Released report bundle (markdown) for the latest stored investigation. Refused unless the case lead has APPROVED this exact result
         and the evidence is unchanged. Each release is an append-only audit row. The markdown is the stored deterministic report; the
@@ -731,7 +736,7 @@ class MultiSourceInvestigationService:
             action=MULTISOURCE_EXPORT_ACTION, context_sha256=latest.context_sha256,
             details={"evidence_fingerprint": stored_fp, "investigation_audit_id": str(latest.id), "approved_by": review["reviewed_by"],
                      "run_by": review.get("run_by"), "break_glass": review.get("break_glass", False),
-                     "privacy_safe": privacy_safe, "replaced": replaced},
+                     "privacy_safe": privacy_safe, "replaced": replaced, **_mfa_detail(mfa)},
             created_at=datetime.now(timezone.utc),
         ))
         try:
@@ -972,6 +977,12 @@ class MultiSourceInvestigationService:
         out = json.loads(json.dumps(payload, default=str))
         out["verdict_summary"] = _compact_verdict(out)   # the case list reads only this (about 100 bytes) instead of the whole result
         return out
+
+
+def _mfa_detail(mfa: Optional[str]) -> dict[str, str]:
+    """ADR-015 option 1: {"mfa": "totp"} when the action was done with a verified step-up code, otherwise nothing (details unchanged).
+    Only the method is recorded, never the code."""
+    return {"mfa": mfa} if mfa else {}
 
 
 def activity_summary(details: dict[str, Any]) -> dict[str, Any]:

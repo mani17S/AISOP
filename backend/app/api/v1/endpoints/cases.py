@@ -32,6 +32,7 @@ from app.api.dependencies import (
     get_knowledge_retriever,
     get_threat_intel_engine,
     require_case_role,
+    require_step_up,
 )
 from app.core.errors import (
     CONTEXT_BUDGET_EXCEEDED,
@@ -118,6 +119,11 @@ from app.services.multisource_investigation_service import (
 )
 
 router = APIRouter(prefix="/cases", tags=["Case Management"])
+
+# Shared access dependencies for the step-up protected actions (ADR-015 option 1): the same object is passed to the endpoint and to
+# require_step_up, so FastAPI runs the case check once and the TOTP code is checked only after it passed.
+_LEAD_ONLY = require_case_role(CaseRole.LEAD)
+_INVESTIGATOR_OR_LEAD = require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)
 
 
 @router.post(
@@ -345,9 +351,10 @@ async def list_lead_candidates(
 async def transfer_lead(
     request: LeadTransferRequest,
     case_id: uuid.UUID = Path(..., description="Case UUID"),
-    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.LEAD)),
+    context: AuthenticatedCaseContext = Depends(_LEAD_ONLY),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
+    mfa: str | None = Depends(require_step_up("lead_transfer", _LEAD_ONLY)),
 ) -> CaseResponse:
     """
     Atomically transfer active case leadership from the current Lead to an eligible target.
@@ -360,6 +367,7 @@ async def transfer_lead(
         case_id=case_id,
         request=request,
         current_lead=analyst,
+        mfa=mfa,
     )
 
 
@@ -600,9 +608,10 @@ async def start_multisource_investigation(
 async def review_multisource_investigation(
     request: MultiSourceReviewRequest,
     case_id: uuid.UUID = Path(..., description="Case UUID"),
-    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.LEAD)),
+    context: AuthenticatedCaseContext = Depends(_LEAD_ONLY),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
+    mfa: str | None = Depends(require_step_up("multisource_review", _LEAD_ONLY)),
 ) -> dict[str, Any]:
     """
     Human review record. Only the case lead can write it. It is bound to the run and evidence fingerprint the reviewer saw (409 if a
@@ -612,7 +621,7 @@ async def review_multisource_investigation(
         return await MultiSourceInvestigationService().review(
             session=session, case_id=case_id, actor=analyst, decision=request.decision,
             evidence_fingerprint=request.evidence_fingerprint, investigation_id=request.investigation_id, note=request.note,
-            break_glass_reason=request.break_glass_reason,
+            break_glass_reason=request.break_glass_reason, mfa=mfa,
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
@@ -681,15 +690,16 @@ async def evidence_integrity_history(
 async def review_detection_rule(
     request: DetectionReviewRequest,
     case_id: uuid.UUID = Path(..., description="Case UUID"),
-    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.LEAD)),
+    context: AuthenticatedCaseContext = Depends(_LEAD_ONLY),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
+    mfa: str | None = Depends(require_step_up("detection_review", _LEAD_ONLY)),
 ) -> dict[str, Any]:
     try:
         return await MultiSourceInvestigationService().review_detection(
             session=session, case_id=case_id, actor=analyst, rule_sha256=request.rule_sha256, decision=request.decision, note=request.note,
             investigation_id=request.investigation_id, evidence_fingerprint=request.evidence_fingerprint,
-            break_glass_reason=request.break_glass_reason,
+            break_glass_reason=request.break_glass_reason, mfa=mfa,
         )
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
@@ -702,12 +712,14 @@ async def review_detection_rule(
 async def export_detection_rule(
     case_id: uuid.UUID = Path(..., description="Case UUID"),
     rule_sha256: str = Path(..., min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$"),
-    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    context: AuthenticatedCaseContext = Depends(_INVESTIGATOR_OR_LEAD),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
+    mfa: str | None = Depends(require_step_up("detection_export", _INVESTIGATOR_OR_LEAD)),
 ) -> dict[str, Any]:
     try:
-        return await MultiSourceInvestigationService().export_detection(session=session, case_id=case_id, actor=analyst, rule_sha256=rule_sha256)
+        return await MultiSourceInvestigationService().export_detection(session=session, case_id=case_id, actor=analyst, rule_sha256=rule_sha256,
+                                                                        mfa=mfa)
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
 
@@ -731,13 +743,15 @@ async def multisource_verdict_history(
 async def export_multisource_report(
     case_id: uuid.UUID = Path(..., description="Case UUID"),
     privacy_safe: bool = Query(default=False, description="Replace people, hosts and internal addresses with stable labels; keep indicators."),
-    context: AuthenticatedCaseContext = Depends(require_case_role(CaseRole.INVESTIGATOR, CaseRole.LEAD)),
+    context: AuthenticatedCaseContext = Depends(_INVESTIGATOR_OR_LEAD),
     analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
     session: AsyncSession = Depends(get_db_session),
+    mfa: str | None = Depends(require_step_up("multisource_export", _INVESTIGATOR_OR_LEAD)),
 ) -> dict[str, Any]:
     """Outward-facing release: refused (409) unless the lead approved this exact result and the evidence is unchanged. Audited."""
     try:
-        return await MultiSourceInvestigationService().export_report(session=session, case_id=case_id, actor=analyst, privacy_safe=privacy_safe)
+        return await MultiSourceInvestigationService().export_report(session=session, case_id=case_id, actor=analyst, privacy_safe=privacy_safe,
+                                                                     mfa=mfa)
     except MultiSourceError as exc:
         raise _multisource_http_error(exc)
 

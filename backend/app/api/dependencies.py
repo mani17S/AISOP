@@ -5,14 +5,15 @@ AISOP FastAPI Request Dependencies.
 from __future__ import annotations
 
 import uuid
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
-from fastapi import Depends, HTTPException, Path, Request, status
+from fastapi import Depends, Header, HTTPException, Path, Request, status
 from app.core.errors import CodedHTTPException
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthenticatedClient, verify_api_key
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.totp import MfaFailureThrottle
 from app.core.rbac import (
     AuthenticatedAnalyst,
     AuthenticatedCaseContext,
@@ -25,6 +26,7 @@ from app.db.session import get_db_session
 from app.modules.ai.knowledge.retriever import KnowledgeRetriever
 from app.modules.threatintel.local_engine import LocalThreatIntelEngine
 from app.services.case_service import CaseService
+from app.services.mfa_service import SENSITIVE_ACTIONS, MfaService
 
 __all__ = [
     "AuthenticatedClient",
@@ -37,6 +39,8 @@ __all__ = [
     "get_case_assignment_context",
     "require_global_role",
     "require_case_role",
+    "require_step_up",
+    "get_mfa_throttle",
 ]
 
 
@@ -245,3 +249,41 @@ def require_case_role(
 
     return _dependency
 
+
+
+# ── Step-up second factor (ADR-015 option 1) ─────────────────────────────────
+
+
+def get_mfa_throttle(request: Request) -> MfaFailureThrottle:
+    """The per-application wrong-code throttle (created on first use when the app did not set one)."""
+    throttle = getattr(request.app.state, "mfa_throttle", None)
+    if throttle is None:
+        throttle = MfaFailureThrottle()
+        request.app.state.mfa_throttle = throttle
+    return throttle
+
+
+def require_step_up(action: str, access: Callable[..., Any]) -> Callable[..., Any]:
+    """
+    Construct the dependency that checks the TOTP step-up code (header X-AISOP-TOTP) for one sensitive action.
+
+    ``access`` must be the very same dependency object the endpoint uses for its role or case check: FastAPI runs it once, and
+    the code is checked only after it passed (authentication, then role and case access, then MFA, then business rules).
+    Returns "totp" when a code was verified (the endpoint records it in the audit details) or None when enforcement does not apply.
+    """
+    if action not in SENSITIVE_ACTIONS:
+        raise ValueError("unknown sensitive action")
+
+    async def _dependency(
+        request: Request,
+        _access: Any = Depends(access),
+        analyst: AuthenticatedAnalyst = Depends(get_current_analyst),
+        session: AsyncSession = Depends(get_db_session),
+        settings: Settings = Depends(get_settings),
+        code: str | None = Header(default=None, alias="X-AISOP-TOTP", include_in_schema=True),
+    ) -> str | None:
+        return await MfaService().check_step_up(
+            session=session, analyst=analyst, settings=settings, throttle=get_mfa_throttle(request), code=code, action=action,
+        )
+
+    return _dependency

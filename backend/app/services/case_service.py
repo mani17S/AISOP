@@ -25,7 +25,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import HTTPException, status
 from app.core.errors import CodedHTTPException
@@ -906,9 +906,11 @@ class CaseService:
         case_id: uuid.UUID,
         request: LeadTransferRequest,
         current_lead: AuthenticatedAnalyst,
+        mfa: Optional[str] = None,
     ) -> CaseResponse:
         """
         Atomically transfer active case leadership to an eligible Tier-2 or Security Admin analyst.
+        ``mfa`` ("totp" when a step-up code was verified, ADR-015 option 1) is recorded in the audit details; never the code.
         """
         if request.target_analyst_id == current_lead.analyst_id:
             raise CodedHTTPException(
@@ -1026,6 +1028,7 @@ class CaseService:
                 "new_lead_id": str(target.id),
                 "new_lead_username": target.username,
                 "reason": request.reason,
+                **({"mfa": mfa} if mfa else {}),
             },
             created_at=now,
         )

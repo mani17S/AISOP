@@ -13,6 +13,7 @@ from typing import AsyncGenerator
 
 from app.api.router import root_api_router
 from app.core.auth_throttle import AuthFailureThrottle
+from app.core.totp import MfaFailureThrottle
 from app.core.config import get_settings, validate_production_settings
 from app.core.errors import install_error_handlers
 from pathlib import Path
@@ -236,7 +237,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "OPTIONS"],  # the API implements no PUT or DELETE route
-        allow_headers=["Authorization", "X-API-Key", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "X-API-Key", "Content-Type", "X-Request-ID", "X-AISOP-TOTP"],
     )
 
     # Stable error envelope (Phase 2.2): code, safe message, server-generated request_id; legacy detail preserved
@@ -251,6 +252,9 @@ def create_app() -> FastAPI:
         if settings.AUTH_BRUTE_FORCE_PROTECTION_ENABLED
         else None
     )
+
+    # Step-up second factor: wrong-code throttle per analyst (per application instance, in memory; ADR-015 option 1)
+    app.state.mfa_throttle = MfaFailureThrottle()
 
     # Mount API routes
     app.include_router(root_api_router)
