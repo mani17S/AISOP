@@ -92,7 +92,9 @@ def _is_enabled(row: Optional[AnalystTotpModel]) -> bool:
 
 
 async def _row(session: AsyncSession, analyst_id: uuid.UUID) -> Optional[AnalystTotpModel]:
-    return (await session.execute(select(AnalystTotpModel).where(AnalystTotpModel.analyst_id == analyst_id))).scalars().first()
+    # populate_existing: the conditional UPDATE below bypasses the identity map, so always read the row as stored.
+    stmt = select(AnalystTotpModel).where(AnalystTotpModel.analyst_id == analyst_id).execution_options(populate_existing=True)
+    return (await session.execute(stmt)).scalars().first()
 
 
 async def _verify_and_consume(
