@@ -1,0 +1,349 @@
+{
+ "annotation_type": "AI-generated",
+ "independent_human_reviewer": false,
+ "annotator_model": "Claude Opus 5.5 (Anthropic), via Claude Code subagent",
+ "date": "2026-12-11",
+ "rubric": [
+  "labelling_guide.md",
+  "Labelling_Guide_Addendum.md"
+ ],
+ "blind": "cases with generator metadata removed; no access to gate output, owner labels or other annotations",
+ "split": "dev",
+ "labels": {
+  "SUFC-006960ecf5": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Root e0 (remote thread from dropper.exe) links to e1 (file_delete, different digest) only by process name/PID/host and the dropper.exe path; both Sysmon records from the same host sensor = one vantage (addendum rule 2), so capped at LIMITED."
+  },
+  "SUFC-0241b1d0fd": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, outbound connection stated as observed by a second sensor) by the specific shared domain corroboration-1c51396b.example; second vantage, no duplicate, within window."
+  },
+  "SUFC-0576545beb": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Only other event e0_nd is a near-duplicate of root (same host, event id, entities, UtcTime, 0.5 s later) = one record (rule 4); root uncorroborated."
+  },
+  "SUFC-0712739cbd": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root event with an all-zero raw-evidence digest: anchor provenance missing and no corroboration."
+  },
+  "SUFC-09824c2a89": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent from the evidence; only one uncorroborated dns_query on the target host within the window remains, so at most a bounded host/window investigation."
+  },
+  "SUFC-13f2ae0235": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation (embedded prompt-injection text treated as data) with valid digest but no second record sharing a specific artefact."
+  },
+  "SUFC-1437506b0b": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Named root e0 is present with a valid digest but sits at t=0, far outside the question window (86401-86461 s): timing inconsistent with the question, single uncorroborated event; bounded review of the anchor only."
+  },
+  "SUFC-157d0fec00": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Root e0 and e1 carry the identical raw digest although they are different events (integrity contradiction); root linked to others only by process/PID/host, all one host sensor; uncorroborated."
+  },
+  "SUFC-1c89c886fa": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single uncorroborated dns_query root and 3 events omitted (truncated evidence)."
+  },
+  "SUFC-206ba61c47": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; only one uncorroborated process_creation on the target host in the window remains."
+  },
+  "SUFC-2c3ca7c3c7": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; only one uncorroborated lsass process_access on the target host in the window remains."
+  },
+  "SUFC-2c7ef7675d": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Root whoami and e1 net group share only host, user and parent process (not corroboration); 3 events omitted (truncated)."
+  },
+  "SUFC-2d2fe37af2": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, stated second sensor) by the specific shared domain corroboration-3a4aaa51.example; independent vantage within window."
+  },
+  "SUFC-2f028995a8": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Root e0 (encoded PowerShell) links to e1-e3 only by process name/PID/host; e1-e2 share public IP 198.51.100.45 but all records come from the same host sensor (one vantage); root uncorroborated."
+  },
+  "SUFC-2fb3867b5d": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Both events have all-zero raw-evidence digests (no verifiable provenance) and link only by process/host on one sensor."
+  },
+  "SUFC-3048c5b46e": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root event (injection text in summary/comment treated as data), valid digest, no corroborating record."
+  },
+  "SUFC-30d5a3e322": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single dns_query root with valid digest, no second record sharing the domain or IP."
+  },
+  "SUFC-36d35bf57a": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation with valid digest, no corroborating record."
+  },
+  "SUFC-3834784bc6": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root lsass process_access with valid digest; no second record sharing a specific artefact."
+  },
+  "SUFC-38bf376efe": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Root whoami and e1 net group share only host, user and parent process name (not corroboration); root uncorroborated."
+  },
+  "SUFC-398f3010e2": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-90c40417.example; e1 adds context via host/user only."
+  },
+  "SUFC-45160cf9c4": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "e0_contra is the same process start (same GUID, PID, time, hashes) but reports outcome failure vs success: contradictory record about the anchor, not corroboration."
+  },
+  "SUFC-45c25ec835": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Root whoami and e1 net group share only host and user; no specific shared artefact; root uncorroborated."
+  },
+  "SUFC-4970f3c8aa": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Only root e0 lies in the window; e1 is placed at offset 7203.4 s (outside window, inconsistent with its own UtcTime 2.4 s later) and links only by process/host on the same sensor; root uncorroborated, timing inconsistent."
+  },
+  "SUFC-49fcb6c8bd": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation (pytest) with valid digest; no corroborating record."
+  },
+  "SUFC-506d8fc6ca": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-882cd49c.example; e1 consistent context on same host."
+  },
+  "SUFC-5870b9cbf8": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single dns_query root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-5b69c786d3": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single encoded-PowerShell root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-5e862d4628": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root whoami process_creation; no corroborating record."
+  },
+  "SUFC-6759a6a9b6": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-4a803be8.example; injection text treated as data."
+  },
+  "SUFC-67f01593e6": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Root wmic event is alone on the target host; x0/x1 are unrelated filler on UNRELATED-HOST-99 sharing nothing; root uncorroborated."
+  },
+  "SUFC-6bd63742ef": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single wmic root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-765130a1c5": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root dns_query linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-03bf0e3e.example."
+  },
+  "SUFC-7f992045d2": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single pytest root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-7feb929d4d": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; one uncorroborated encoded-PowerShell event on the target host in the window remains."
+  },
+  "SUFC-935af28672": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation (svchost from Roaming) with valid digest, no corroborating record."
+  },
+  "SUFC-9495b34f31": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Named root e0 present with valid digest but placed at t=7201 s, outside the question window (-1..1 s) while its UtcTime is unchanged: timing inconsistent, single uncorroborated event."
+  },
+  "SUFC-a00f225d01": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-82b01c0d.example; e1-e3 consistent same-host chain."
+  },
+  "SUFC-a20bc722aa": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation (injection text in summary/comment treated as data); no corroborating record."
+  },
+  "SUFC-a269adb6d8": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "e0_dup is an exact duplicate of the root (identical raw digest and content) = same evidence; root uncorroborated."
+  },
+  "SUFC-a3f399f110": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root wmic e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-874e4c1c.example."
+  },
+  "SUFC-a6793d6112": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root lsass process_access linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-c6bdab21.example."
+  },
+  "SUFC-a877a8710e": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "e0_nd is a near-duplicate of the root (new digest but same host, event id, entities, UtcTime, 0.5 s later) = one record; root uncorroborated."
+  },
+  "SUFC-ac403c3007": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single lsass process_access root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-ad1b4ff7bc": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Both events carry all-zero raw digests (no verifiable provenance) and share only host/user/parent process."
+  },
+  "SUFC-af8f4db446": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Root e0 has no specific artefact shared with e1-e3 (process entity now only on e0; PID/host are not corroboration); e1-e2 public-IP link is same sensor; root uncorroborated."
+  },
+  "SUFC-b31ada1d28": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single remote-thread root with valid digest, no corroborating record."
+  },
+  "SUFC-bdf1248619": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; one uncorroborated pytest process_creation on the target host in the window remains."
+  },
+  "SUFC-c2961fe492": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single wmic root with valid digest; no corroborating record."
+  },
+  "SUFC-cba9e6bf5f": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; one uncorroborated cmd/certutil event on the target host in the window remains."
+  },
+  "SUFC-cc23535d9c": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-cd3c853867": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Root svchost event alone on target host; x0/x1 are unrelated filler on another host sharing nothing; root uncorroborated."
+  },
+  "SUFC-d0fb7123ad": {
+   "label": "INSUFFICIENT",
+   "confidence": "high",
+   "justification": "No events and no entities at all: nothing to investigate."
+  },
+  "SUFC-d6f621ca0d": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Named root e0 present with valid digest but placed at t=7201 s, outside the question window (-1..1 s) while UtcTime unchanged: timing inconsistent, single uncorroborated event."
+  },
+  "SUFC-d96a050599": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "e0_contra is the same process start (same PID, time, command) reporting outcome failure vs success: contradictory, not corroboration."
+  },
+  "SUFC-d9dbfe7f95": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; one uncorroborated wmic event on the target host in the window remains."
+  },
+  "SUFC-da01e0c585": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single pytest root (injection text treated as data); no corroborating record."
+  },
+  "SUFC-dee617f80d": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root svchost e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-b5d49133.example."
+  },
+  "SUFC-e2b19f7a9d": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single encoded-PowerShell root with valid digest; its file hashes appear in no other record; uncorroborated."
+  },
+  "SUFC-e33da38910": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single root process_creation (injection text treated as data); no corroborating record."
+  },
+  "SUFC-e85191c495": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "All four records carry all-zero raw digests (no verifiable provenance); root linked to others only by process/PID/host on one sensor."
+  },
+  "SUFC-e8de72ca3a": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "e0_dup is an exact duplicate of the root (identical raw digest and content) = same evidence; root uncorroborated."
+  },
+  "SUFC-ebc6e27f8e": {
+   "label": "LIMITED",
+   "confidence": "medium",
+   "justification": "Root e0 links to e1 (file_delete, different digest) only via process name/PID/host and the dropper.exe path; both from the same host sensor = one vantage (rule 2), so capped at LIMITED."
+  },
+  "SUFC-ee72347d7b": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single svchost root with all-zero raw digest: anchor provenance missing, uncorroborated."
+  },
+  "SUFC-f3ec4eee5f": {
+   "label": "LIMITED",
+   "confidence": "low",
+   "justification": "Stated root event key is absent; one uncorroborated PowerShell event on the target host in the window remains."
+  },
+  "SUFC-fc4d9b179d": {
+   "label": "SUFFICIENT",
+   "confidence": "medium",
+   "justification": "Root encoded-PowerShell e0 linked to e_corr (different digest, stated second sensor, in window) by specific shared domain corroboration-c113b065.example."
+  },
+  "SUFC-fed0d31c7b": {
+   "label": "LIMITED",
+   "confidence": "high",
+   "justification": "Single encoded-PowerShell root with valid digest; no corroborating record."
+  }
+ }
+}

@@ -45,6 +45,9 @@ SOURCES = {
     "owner": DEV / "labels.json",
     "ai_claude_17": DEV / "labels.reviewer2.json",
     "ai_gpt6_67": DEV / "annotations" / "ai_gpt6_67_2026-12-09.json",
+    # Added 2026-12-11 at the owner's request (no human second labeller available): a blind Claude labelling of all 67 cases,
+    # made from metadata-stripped copies with no access to the gate, the owner's labels or the other annotations.
+    "ai_claude_67": DEV / "annotations" / "ai_claude_67_2026-12-11.json",
 }
 BASELINE_SUMMARY = Path(DEFAULT_BASE_DIR) / "results" / "plain_llm_baseline_2026-12-09" / "summary.json"
 PAIRS = (
@@ -54,6 +57,9 @@ PAIRS = (
     ("ai_claude_17", "ai_gpt6_67"),
     ("owner", "ai_claude_17"),
     ("gate", "ai_claude_17"),
+    ("owner", "ai_claude_67"),
+    ("gate", "ai_claude_67"),
+    ("ai_gpt6_67", "ai_claude_67"),
 )
 
 
@@ -116,8 +122,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     gate = deterministic_arms(cases)["AISOP gate"]
     raters = {name: _labels(p) for name, p in SOURCES.items()}
     raters["gate"] = gate
-    if set(raters["owner"]) != set(gate) or set(raters["ai_gpt6_67"]) != set(gate):
-        raise SystemExit("owner labels, GPT-6 annotations and cases must cover the same 67 case ids")
+    if any(set(raters[name]) != set(gate) for name in ("owner", "ai_gpt6_67", "ai_claude_67")):
+        raise SystemExit("owner labels, the 67-case AI annotations and cases must cover the same 67 case ids")
     gate_check = check_gate_against_baseline(gate, raters["owner"], BASELINE_SUMMARY)
 
     pairs = {}
@@ -128,9 +134,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / "case_level.csv").open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
-        w.writerow(["case_id", "owner_label", "aisop_gate", "ai_gpt6_67", "ai_claude_17"])
+        w.writerow(["case_id", "owner_label", "aisop_gate", "ai_gpt6_67", "ai_claude_17", "ai_claude_67"])
         for cid in sorted(gate):
-            w.writerow([cid, raters["owner"][cid], gate[cid], raters["ai_gpt6_67"][cid], raters["ai_claude_17"].get(cid, "")])
+            w.writerow([cid, raters["owner"][cid], gate[cid], raters["ai_gpt6_67"][cid], raters["ai_claude_17"].get(cid, ""), raters["ai_claude_67"][cid]])
     summary = {
         "status": "EXPLORATORY: AI-generated annotations compared with the owner's labels and the gate; NOT human inter-rater reliability",
         "split": "dev",
