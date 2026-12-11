@@ -211,7 +211,7 @@ class ApiClient {
 
   /** Turn two-step verification off; needs a current code. */
   public async disableMfa(code: string): Promise<MfaStatus> {
-    return this.request<MfaStatus>('/api/v1/mfa/disable', { method: 'POST', body: JSON.stringify({ code }) });
+    return this.request<MfaStatus>('/api/v1/mfa/turn-off', { method: 'POST', body: JSON.stringify({ code }) });
   }
 
   /** Security admin only: suspicious requests the server observed in the last `hours` hours (1 to 168). */

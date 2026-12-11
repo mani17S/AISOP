@@ -100,9 +100,10 @@ LIMITS_LIST: list[dict[str, str]] = [
      "doc": "docs/10_Research/Evaluation.md"},
     {"text": "Lab only: a single process with in-memory rate limits, no queue, no metrics, no SSO, no retention policy and no restore drill.",
      "doc": "docs/06_AI/Limitations.md"},
-    {"text": "No MFA and no session lifecycle; API keys are long-lived bearer secrets (ADR-015 is proposed, not implemented).",
-     "doc": "docs/07_Security/Data_Privacy.md"},
-    {"text": "No encryption at rest beyond what the database host provides; AISOP does not encrypt data itself.",
+    {"text": "TOTP step-up (ADR-015 option 1) is implemented for approval, release and lead hand-over only; it is not phishing-resistant. "
+             "There is no login, no session lifecycle and no SSO/OIDC (proposed); API keys remain long-lived bearer secrets.",
+     "doc": "docs/07_Security/MFA_Step_Up.md"},
+    {"text": "No encryption at rest beyond what the database host provides; AISOP encrypts only the stored TOTP secrets.",
      "doc": "docs/07_Security/Data_Privacy.md"},
     {"text": "Not penetration-tested: the OWASP-mapped probes are a test suite, not an independent assessment.",
      "doc": "docs/06_AI/Limitations.md"},

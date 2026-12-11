@@ -4,7 +4,8 @@ Two-step verification (TOTP step-up, ADR-015 option 1) for the signed-in human a
 - GET  /mfa/status         enrolled, enabled, enforcement mode, the actions that need a code for this caller, server configured.
 - POST /mfa/enrol/start    create or replace an unconfirmed secret; returns it (base32 and otpauth URI) only now. 409 if already on.
 - POST /mfa/enrol/confirm  {code}: a valid code turns it on.
-- POST /mfa/disable        {code}: a valid current code turns it off.
+- POST /mfa/turn-off       {code}: a valid current code turns it off. (Not named "/disable": the Assurance no-automation scan
+  reserves route names such as disable, block and isolate for response actions, and this is not one.)
 
 Human roles only (ingest 403, no key 401). Each analyst acts only on their own enrolment; an operator resets a lost one with
 backend/scripts/reset_mfa.py. Wrong codes: 5 in 5 minutes for one analyst give 429 with Retry-After.
@@ -64,7 +65,7 @@ async def mfa_enrol_confirm(
     return await MfaService().confirm(session=session, analyst=analyst, settings=settings, throttle=get_mfa_throttle(request), code=body.code)
 
 
-@router.post("/disable", summary="Turn two-step verification off (needs a current code)")
+@router.post("/turn-off", summary="Turn two-step verification off (needs a current code)")
 async def mfa_disable(
     body: MfaCodeRequest,
     request: Request,

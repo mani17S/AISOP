@@ -196,7 +196,7 @@ async def test_no_key_is_401_and_ingest_is_403(app_instance, db_session):
     async with _client(app_instance) as c:
         assert (await c.get("/api/v1/mfa/status")).status_code == 401
         for method, path, body in (("GET", "/api/v1/mfa/status", None), ("POST", "/api/v1/mfa/enrol/start", None),
-                                   ("POST", "/api/v1/mfa/enrol/confirm", {"code": "123456"}), ("POST", "/api/v1/mfa/disable", {})):
+                                   ("POST", "/api/v1/mfa/enrol/confirm", {"code": "123456"}), ("POST", "/api/v1/mfa/turn-off", {})):
             r = await c.request(method, path, json=body, headers=bearer(ing))
             assert r.status_code == 403, path
         assert (await c.get("/api/v1/mfa/status", headers={"Authorization": "Bearer legacy-machine-key-999"})).status_code == 401
@@ -242,13 +242,13 @@ async def test_enrolment_flow_and_secret_handling(app_instance, db_session, cloc
 async def test_disable_needs_a_valid_code_and_clears_the_secret(app_instance, db_session, clock):
     tok, analyst = await seed_analyst_with_token(db_session, prefix="mfa-d1", username="mfa_d1")
     async with _client(app_instance) as c:
-        assert _code(await c.post("/api/v1/mfa/disable", json={"code": "123456"}, headers=bearer(tok))) == "MFA_NOT_ENROLLED"
+        assert _code(await c.post("/api/v1/mfa/turn-off", json={"code": "123456"}, headers=bearer(tok))) == "MFA_NOT_ENROLLED"
         secret = await enrol(c, tok, clock)
-        assert (await c.post("/api/v1/mfa/disable", json={"code": "000000" if clock.code(secret) != "000000" else "111111"},
+        assert (await c.post("/api/v1/mfa/turn-off", json={"code": "000000" if clock.code(secret) != "000000" else "111111"},
                              headers=bearer(tok))).status_code == 401
         replay = totp.code_at(secret, clock.t - 30)  # the step used to confirm
-        assert (await c.post("/api/v1/mfa/disable", json={"code": replay}, headers=bearer(tok))).status_code == 401
-        r = await c.post("/api/v1/mfa/disable", json={"code": totp.code_at(secret, clock.t)}, headers=bearer(tok))
+        assert (await c.post("/api/v1/mfa/turn-off", json={"code": replay}, headers=bearer(tok))).status_code == 401
+        r = await c.post("/api/v1/mfa/turn-off", json={"code": totp.code_at(secret, clock.t)}, headers=bearer(tok))
         assert r.status_code == 200 and r.json()["enabled"] is False and r.json()["enrolled"] is False
     row = (await db_session.execute(select(AnalystTotpModel).where(AnalystTotpModel.analyst_id == analyst.id))).scalars().one()
     assert row.enabled is False and row.secret_ciphertext == ""

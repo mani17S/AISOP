@@ -105,6 +105,16 @@ Also recommended with any option: write the `.sha256` value to a second location
 
 ---
 
+### 2.7 Two-step verification key (`TOTP_ENCRYPTION_KEY`, added 2026-12-11)
+Stored TOTP secrets (table `analyst_totp`, migration 0010) are encrypted with `TOTP_ENCRYPTION_KEY`, so **a database backup does not contain what is needed to read them, and the key must be backed up separately** (for example in the owner's password manager, never beside the dump and never in the repository). Restoring a dump without the key leaves every enrolment unreadable: affected analysts get 503 `MFA_NOT_CONFIGURED` on sensitive actions until an operator runs `backend/scripts/reset_mfa.py --username <name>` and they enrol again.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `MFA_STEP_UP_ENFORCEMENT` | `enrolled` | `off`: no codes. `enrolled`: analysts who turned TOTP on must send a code for review, export, detection review and export, and lead hand-over. `required`: every human analyst must be enrolled and send a code |
+| `TOTP_ENCRYPTION_KEY` | unset | Base64 of 32 random bytes. Needed only to enrol or check a code; without it those answer 503 and everything else works. Generate with `python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"` |
+
+Apply migration `0010_analyst_totp` before starting a build that contains this feature: in the default `enrolled` mode the five sensitive actions read `analyst_totp`. Details: `docs/07_Security/MFA_Step_Up.md`.
+
 ## 3. Disaster Recovery & Restore Runbook
 
 > [!CAUTION]

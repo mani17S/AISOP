@@ -4,6 +4,7 @@
 |---|---|
 | **ID** | ADR-015 |
 | **Status** | **PROPOSED**. Design only. Nothing in this document is implemented and none of it may be claimed as built. |
+| **Status note (2026-12-11)** | Option 1 (TOTP step-up) approved by the owner on 2026-12-11 and implemented: TOTP (RFC 6238) step-up for multi-source review and export, detection review and export, and lead transfer; migration `0010_analyst_totp`; see `docs/07_Security/MFA_Step_Up.md`. Options 2 and 3, WebAuthn, signed approvals, ingestion HMAC and the OIDC/SSO path remain PROPOSED and are not built. The status line above is kept as written on 2026-11-22. |
 | **Date Proposed** | 2026-11-22 |
 | **Relates to** | `backend/app/core/auth.py` (API keys), `backend/app/core/auth_throttle.py`, ADR-014 (single-tenant evidence pool), the multi-source export gate (lead approval), `docs/07_Security/OWASP_API_Top10_Review.md` |
 
