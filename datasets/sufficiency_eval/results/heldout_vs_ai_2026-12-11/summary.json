@@ -1,0 +1,54 @@
+{
+  "status": "EXPLORATORY one-time held-out run: gate vs an AI annotator (no owner labels); NOT accuracy, NOT human inter-rater reliability",
+  "split": "heldout",
+  "cases": 48,
+  "run_at_utc": "2026-12-11T09:56:41.589536+00:00",
+  "gate_rule_version": "suff-v7",
+  "reference": {
+    "path": "datasets/sufficiency_eval/heldout/annotations/ai_claude_48_2026-12-11.json",
+    "sha256": "569630d64fa37be8544aa4227b075c63cf152268ed44c79365fd39e4acad75db",
+    "annotator": "Claude Opus 5.5 (Anthropic), via Claude Code subagent"
+  },
+  "distribution": {
+    "ai_claude_48": {
+      "LIMITED": 40,
+      "SUFFICIENT": 8
+    },
+    "aisop_gate": {
+      "LIMITED": 39,
+      "SUFFICIENT": 8,
+      "INSUFFICIENT": 1
+    }
+  },
+  "ai_vs_gate": {
+    "n": 48,
+    "agree": 47,
+    "observed_agreement_po": 0.9792,
+    "chance_agreement_pe": 0.7049,
+    "cohen_kappa": 0.9294,
+    "linear_weighted_kappa": 0.9302,
+    "confusion_rows_first_cols_second": {
+      "SUFFICIENT": {
+        "SUFFICIENT": 8,
+        "LIMITED": 0,
+        "INSUFFICIENT": 0
+      },
+      "LIMITED": {
+        "SUFFICIENT": 0,
+        "LIMITED": 39,
+        "INSUFFICIENT": 1
+      },
+      "INSUFFICIENT": {
+        "SUFFICIENT": 0,
+        "LIMITED": 0,
+        "INSUFFICIENT": 0
+      }
+    }
+  },
+  "gate_sufficient_where_ai_not": 0,
+  "labels": [
+    "SUFFICIENT",
+    "LIMITED",
+    "INSUFFICIENT"
+  ]
+}
