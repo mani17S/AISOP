@@ -28,6 +28,9 @@ function Log($m) { Add-Content $sup ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date)
 
 $pw = (Get-Content "$LogDir\aisop_app_db_password_DO_NOT_COMMIT.txt" -Raw).Trim()
 $env:DATABASE_URL = "postgresql+psycopg://aisop_app:$pw@127.0.0.1:5433/$Db"
+# ADR-015 option 1: the key that encrypts TOTP secrets lives beside the database password, outside the repository (never printed).
+$totpKeyFile = "$LogDir\aisop_totp_key_DO_NOT_COMMIT.txt"
+if (Test-Path $totpKeyFile) { $env:TOTP_ENCRYPTION_KEY = (Get-Content $totpKeyFile -Raw).Trim() }
 $env:API_AUTH_ENABLED = "true"; $env:API_AUTH_ALLOW_LEGACY_KEYS = "false"; $env:ENVIRONMENT = "development"
 $env:ATTACK_REFERENCE_PATH = "D:\AISOP-Reference-Data\MITRE-ATT&CK\Enterprise\v20.1\enterprise-attack-20.1.json"
 $env:LLM_ENABLED = "true"; $env:OLLAMA_MODEL = $Model

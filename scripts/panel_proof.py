@@ -86,6 +86,36 @@ def load_keys() -> dict[str, str]:
 
 KEYS: dict[str, str] = {}
 
+# ADR-015 option 1: when a demo identity has enrolled two-step verification, its setup key sits beside the access file
+# (AISOP_TOTP_<username>_DO_NOT_COMMIT.txt). The proof computes the current 6-digit code itself (RFC 6238) and sends it
+# only on step-up routes. Codes are single-use, so a second step-up call in the same 30 s step waits for the next step.
+TOTP_USERS = {"lead": "viva_lead", "analyst": "viva_analyst", "admin": "viva_admin"}
+STEP_UP_RE = re.compile(r"/investigations/multisource/(review|export)$|/cases/[^/]+/lead$|/detection[^?]*/(review|export)")
+_TOTP_LAST_STEP: dict[str, int] = {}
+
+
+def totp_secret(role: str) -> Optional[str]:
+    f = KEY_FILE.parent / f"AISOP_TOTP_{TOTP_USERS.get(role, '')}_DO_NOT_COMMIT.txt"
+    if not f.is_file():
+        return None
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if line.startswith("Key:"):
+            return line.split(":", 1)[1].strip()
+    return None
+
+
+def totp_code(secret: str, role: str) -> str:
+    import base64, hmac, struct
+    step = int(time.time()) // 30
+    while step <= _TOTP_LAST_STEP.get(role, -1):
+        time.sleep(1)
+        step = int(time.time()) // 30
+    _TOTP_LAST_STEP[role] = step
+    key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    digest = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    off = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[off:off + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
 
 def scrub(text: str) -> str:
     """Remove any key material from text before it is shown (defence in depth: keys are never formatted into output)."""
@@ -117,6 +147,10 @@ class Api:
         if key is not None:
             h["X-API-Key"] = key
         h.update(headers or {})
+        if role is not None and key is None and STEP_UP_RE.search(path.split("?", 1)[0]):
+            secret = totp_secret(role)
+            if secret:
+                h["X-AISOP-TOTP"] = totp_code(secret, role)  # never printed; scrub() also never sees it in output
         deadline = time.monotonic() + 120
         limited = 0
         while True:
