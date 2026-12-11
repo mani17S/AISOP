@@ -205,7 +205,7 @@ def _alembic() -> Config:
 
 def test_migration_is_the_single_head_chained_on_0007():
     script = ScriptDirectory.from_config(_alembic())
-    assert script.get_heads() == [REVISION]
+    assert script.get_revision(REVISION).nextrev == {"0009_security_alert_acks"}  # 0009 (2026-12-11) follows; 0008 itself is unchanged
     assert script.get_revision(REVISION).down_revision == "0007_adr025_adr028_provenance"
     assert len(REVISION) <= 32
 

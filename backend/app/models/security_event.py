@@ -6,10 +6,11 @@ One row is a count, not a request. No credential, body or header value is stored
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 
 from app.db.base import Base, UUIDPrimaryKeyMixin
-from sqlalchemy import DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -42,3 +43,26 @@ class ApiKeySightingModel(UUIDPrimaryKeyMixin, Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     request_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class SecurityAlertAcknowledgementModel(UUIDPrimaryKeyMixin, Base):
+    """A security admin's acknowledgement of a platform security alert, with a reason. Append-only (migration 0009).
+
+    The alert fields are copied as they were when acknowledged. ``acknowledged_at`` is set by the database, never by the application.
+    """
+
+    __tablename__ = "security_alert_acknowledgements"
+    __table_args__ = (CheckConstraint("length(reason) >= 5", name="ck_security_alert_acknowledgements_reason_min_length"),)
+
+    alert_id: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    rule: Mapped[str] = mapped_column(String(64), nullable=False)
+    subject: Mapped[str] = mapped_column(String(256), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    alert_last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    alert_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    acknowledged_by_analyst_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analysts.id", ondelete="RESTRICT", name="fk_security_alert_acks_analyst_id_analysts"), nullable=False
+    )
+    acknowledged_by_username: Mapped[str] = mapped_column(String(64), nullable=False)
+    acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

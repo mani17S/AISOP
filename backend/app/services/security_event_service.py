@@ -13,7 +13,7 @@ from typing import Any
 
 from app.core.security_events import SecurityEventBuffer
 from app.models.case import CaseAuditEventModel
-from app.models.security_event import ApiKeySightingModel, SecurityEventModel
+from app.models.security_event import ApiKeySightingModel, SecurityAlertAcknowledgementModel, SecurityEventModel
 from app.services.security_alert_service import derive_alerts
 from sqlalchemy import delete, func, select
 
@@ -159,9 +159,11 @@ async def overview(session: Any, hours: int, not_recorded_since_start: int, now:
         cursor += timedelta(hours=1)
 
     alerts = derive_alerts(rows, await _sightings_for_active_keys(session, start), await _case_creations(session, end), end, start)
+    acknowledged_count = await _mark_acknowledged(session, alerts)
 
     return {
         "alerts": alerts,
+        "acknowledged_count": acknowledged_count,
         "alerts_note": ALERTS_NOTE,
         "window_hours": hours,
         "window_start": _iso(start),
@@ -192,6 +194,78 @@ async def overview(session: Any, hours: int, not_recorded_since_start: int, now:
         "not_recorded_since_start": not_recorded_since_start,
         "notes": list(NOTES),
     }
+
+
+#: Window searched when an admin acknowledges an alert: the longest window the Security page can show.
+ACKNOWLEDGE_WINDOW_HOURS = 168
+
+
+def _parse_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+async def find_current_alert(session: Any, alert_id: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """The alert with this id in the current derivation over the last week, or None."""
+    alerts = await current_alerts(session, hours=ACKNOWLEDGE_WINDOW_HOURS, now=now)
+    return next((a for a in alerts if a["id"] == alert_id), None)
+
+
+async def acknowledge_alert(session: Any, alert: dict[str, Any], reason: str, analyst_id: Any, username: str) -> dict[str, Any]:
+    """Append one acknowledgement row (the database sets the time) and return it."""
+    row = SecurityAlertAcknowledgementModel(
+        alert_id=alert["id"],
+        rule=alert["rule"],
+        subject=alert["subject"],
+        severity=alert["severity"],
+        alert_last_seen=_parse_iso(alert["last_seen"]),
+        alert_count=int(alert["count"]),
+        reason=reason,
+        acknowledged_by_analyst_id=analyst_id,
+        acknowledged_by_username=username,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return {
+        "id": str(row.id),
+        "alert_id": row.alert_id,
+        "rule": row.rule,
+        "subject": row.subject,
+        "severity": row.severity,
+        "alert_last_seen": _iso(row.alert_last_seen),
+        "alert_count": row.alert_count,
+        "reason": row.reason,
+        "by": row.acknowledged_by_username,
+        "at": _iso(row.acknowledged_at),
+    }
+
+
+async def _mark_acknowledged(session: Any, alerts: list[dict[str, Any]]) -> int:
+    """Set ``acknowledged`` on each alert: the latest acknowledgement, if it covers the alert's current last_seen; else None.
+
+    Newer activity (a later last_seen than the acknowledged one) raises the alert again. Returns how many are acknowledged.
+    """
+    latest: dict[str, Any] = {}
+    ids = {a["id"] for a in alerts}
+    if ids:
+        rows = (
+            await session.execute(
+                select(SecurityAlertAcknowledgementModel)
+                .where(SecurityAlertAcknowledgementModel.alert_id.in_(ids))
+                .order_by(SecurityAlertAcknowledgementModel.acknowledged_at.asc(), SecurityAlertAcknowledgementModel.alert_last_seen.asc())
+            )
+        ).scalars().all()
+        for r in rows:
+            latest[r.alert_id] = r
+    count = 0
+    for a in alerts:
+        ack = latest.get(a["id"])
+        if ack is not None and _aware(ack.alert_last_seen) >= _parse_iso(a["last_seen"]):
+            a["acknowledged"] = {"by": ack.acknowledged_by_username, "at": _iso(ack.acknowledged_at), "reason": ack.reason}
+            count += 1
+        else:
+            a["acknowledged"] = None
+    return count
 
 
 async def _sightings_for_active_keys(session: Any, window_start: datetime) -> list[Any]:

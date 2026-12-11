@@ -3324,6 +3324,65 @@ body {
   }
 }
 
+/* ── Acknowledging a platform security alert (2026-12-11) ───────────────────────────────────────────────────── */
+
+.sec-ack {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 560px;
+}
+
+.sec-ack textarea {
+  width: 100%;
+}
+
+.sec-ack-help,
+.sec-ack-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sec-ack-help {
+  color: var(--text-secondary);
+}
+
+.sec-ack-error {
+  color: var(--severity-critical-text, #f87171);
+}
+
+.sec-ack-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.sec-ack-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sec-acknowledged summary {
+  padding: 10px 0;
+  min-height: var(--control-height, 40px);
+  box-sizing: border-box;
+  color: var(--text-primary);
+}
+
+.sec-acknowledged summary:focus-visible,
+.sec-h2:focus-visible {
+  outline: 2px solid var(--focus-ring, #60a5fa);
+  outline-offset: 2px;
+}
+
+.sec-h2:focus:not(:focus-visible) {
+  outline: none;
+}
+
 /* ── Signed-in identity replaces the role selector when the server has said who the key belongs to (2026-11-23) ── */
 
 .signed-in {

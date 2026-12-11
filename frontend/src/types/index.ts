@@ -847,10 +847,35 @@ export interface SecurityAlert {
   first_seen: string;
   last_seen: string;
   count: number;
+  /** Set when a security admin acknowledged the alert and no newer activity has happened since; null otherwise. */
+  acknowledged?: SecurityAlertAcknowledgement | null;
+}
+
+/** Who acknowledged a platform security alert, when (server time), and why. The reason is shown as text only. */
+export interface SecurityAlertAcknowledgement {
+  by: string;
+  at: string;
+  reason: string;
+}
+
+/** Response of POST /api/v1/security/alerts/{alert_id}/acknowledge. */
+export interface SecurityAlertAcknowledgementRecord {
+  id: string;
+  alert_id: string;
+  rule: string;
+  subject: string;
+  severity: string;
+  alert_last_seen: string;
+  alert_count: number;
+  reason: string;
+  by: string;
+  at: string;
 }
 
 export interface SecurityOverview {
   alerts: SecurityAlert[];
+  /** How many of the alerts are currently acknowledged. */
+  acknowledged_count?: number;
   alerts_note: string;
   window_hours: number;
   window_start: string;

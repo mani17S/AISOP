@@ -49,7 +49,7 @@ def _alembic() -> Config:
 
 def test_migration_is_chained_on_0006_and_followed_by_0008():
     script = ScriptDirectory.from_config(_alembic())
-    assert script.get_heads() == ["0008_adr025_audit_hash_chain"]  # ADR-025 step 2 (2026-12-09) follows 0007; 0007 itself is unchanged
+    assert script.get_revision(REVISION).nextrev == {"0008_adr025_audit_hash_chain"}  # ADR-025 step 2 (2026-12-09) follows 0007; 0007 itself is unchanged
     rev = script.get_revision(REVISION)
     assert rev.down_revision == "0006_api_key_sightings"
 

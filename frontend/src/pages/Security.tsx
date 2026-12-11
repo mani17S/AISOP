@@ -6,7 +6,7 @@
  * page says so in plain words rather than implying coverage it does not have.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { SecurityAlert, SecurityOverview } from '../types';
 import { SetupNotice, isAuthMessage } from '../components/SetupNotice';
@@ -76,9 +76,111 @@ const HourlyBars: React.FC<{ data: SecurityOverview['timeline'] }> = ({ data }) 
 
 const SEVERITY_LABEL: Record<SecurityAlert['severity'], string> = { critical: 'Critical', high: 'High', medium: 'Medium' };
 
+/** Same bounds as the backend AlertAcknowledgeRequest.reason (trimmed, 5 to 500 characters). */
+export const ACK_REASON_MIN = 5;
+export const ACK_REASON_MAX = 500;
+
+/**
+ * Acknowledge one alert: a button that reveals a required reason, then Confirm or Cancel. The server checks the role, the alert
+ * and the reason again; its refusal is shown and announced.
+ */
+const AcknowledgeControl: React.FC<{ alert: SecurityAlert; onAcknowledged: () => void }> = ({ alert, onAcknowledged }) => {
+  const fieldId = useId();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+
+  const start = () => {
+    setOpen(true);
+    setError(null);
+    setTimeout(() => reasonRef.current?.focus(), 0);
+  };
+
+  const cancel = () => {
+    setOpen(false);
+    setReason('');
+    setFieldError(null);
+    setError(null);
+    setTimeout(() => startRef.current?.focus(), 0);
+  };
+
+  const confirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = reason.trim();
+    setError(null);
+    if (trimmed.length < ACK_REASON_MIN) {
+      setFieldError(`Give a reason of at least ${ACK_REASON_MIN} characters.`);
+      reasonRef.current?.focus();
+      return;
+    }
+    setFieldError(null);
+    setBusy(true);
+    try {
+      await api.acknowledgeSecurityAlert(alert.id, trimmed);
+      onAcknowledged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The alert could not be acknowledged.');
+      setBusy(false);
+    }
+  };
+
+  const helpId = `${fieldId}-help`;
+  const errorId = `${fieldId}-error`;
+
+  if (!open) {
+    return (
+      <div className="sec-ack">
+        <button ref={startRef} type="button" className="btn btn-secondary" onClick={start} aria-label={`Acknowledge: ${alert.title}`}>
+          Acknowledge
+        </button>
+        {error && <p className="sec-ack-error" role="alert">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <form className="sec-ack" onSubmit={(e) => void confirm(e)} noValidate>
+      <label className="field-label" htmlFor={`${fieldId}-reason`}>
+        Reason for acknowledging
+      </label>
+      <textarea
+        id={`${fieldId}-reason`}
+        ref={reasonRef}
+        className="input-field"
+        rows={2}
+        required
+        minLength={ACK_REASON_MIN}
+        maxLength={ACK_REASON_MAX}
+        value={reason}
+        aria-invalid={fieldError ? true : undefined}
+        aria-describedby={fieldError ? `${errorId} ${helpId}` : helpId}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <p id={helpId} className="sec-ack-help">
+        Required, {ACK_REASON_MIN} to {ACK_REASON_MAX} characters. {reason.length} of {ACK_REASON_MAX} used. New activity raises the alert again.
+      </p>
+      {fieldError && <p id={errorId} className="sec-ack-error" role="alert">{fieldError}</p>}
+      {error && <p className="sec-ack-error" role="alert">{error}</p>}
+      <div className="sec-ack-actions">
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? 'Acknowledging' : 'Confirm'}
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+};
+
 /** One alert about AISOP itself: what happened, why it matters, what to do. The severity is always written, never only coloured. */
-const AlertCard: React.FC<{ alert: SecurityAlert }> = ({ alert }) => {
+const AlertCard: React.FC<{ alert: SecurityAlert; onAcknowledged?: () => void }> = ({ alert, onAcknowledged }) => {
   const { zone } = useTimeZone();
+  const ack = alert.acknowledged ?? null;
   return (
     <article className={`sec-alert sec-alert-${alert.severity}`} aria-label={`${SEVERITY_LABEL[alert.severity]}: ${alert.title}`}>
       <header className="sec-alert-head">
@@ -99,6 +201,18 @@ const AlertCard: React.FC<{ alert: SecurityAlert }> = ({ alert }) => {
       <p className="sec-alert-meta">
         {formatInstant(alert.first_seen, zone)} to {formatInstant(alert.last_seen, zone)}. {alert.count} request{alert.count === 1 ? '' : 's'}.
       </p>
+      {ack ? (
+        <dl className="sec-alert-body sec-ack-record">
+          <dt>Acknowledged by</dt>
+          <dd>{ack.by}</dd>
+          <dt>When</dt>
+          <dd>{formatInstant(ack.at, zone)}</dd>
+          <dt>Reason</dt>
+          <dd className="sec-ack-reason">{ack.reason}</dd>
+        </dl>
+      ) : (
+        onAcknowledged && <AcknowledgeControl alert={alert} onAcknowledged={onAcknowledged} />
+      )}
     </article>
   );
 };
@@ -132,7 +246,18 @@ export const Security: React.FC<SecurityProps> = ({ initialOverview, initialErro
     void load();
   }, [load]);
 
+  const [announcement, setAnnouncement] = useState<string>('');
+  const alertsHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  const acknowledged = async () => {
+    await load();
+    setAnnouncement('Alert acknowledged. It is listed under Acknowledged until new activity raises it again.');
+    alertsHeadingRef.current?.focus();
+  };
+
   const maxKind = Math.max(1, ...(data?.totals_by_kind ?? []).map((k) => k.count));
+  const openAlerts = (data?.alerts ?? []).filter((a) => !a.acknowledged);
+  const acknowledgedAlerts = (data?.alerts ?? []).filter((a) => a.acknowledged);
 
   return (
     <div className="security-page">
@@ -158,23 +283,41 @@ export const Security: React.FC<SecurityProps> = ({ initialOverview, initialErro
         </div>
       </div>
 
-      {error && (isAuthMessage(error) ? <SetupNotice message={error} /> : <div className="alert-box alert-error" role="alert">{error}</div>)}
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {announcement}
+      </p>
+
+      {error && (isAuthMessage(error) ?<SetupNotice message={error} /> : <div className="alert-box alert-error" role="alert">{error}</div>)}
 
       {loading && !data && <div className="sec-empty">Reading the security log...</div>}
 
       {data && (
         <>
           <section className="sec-block sec-alerts" aria-labelledby="sec-alerts-title">
-            <h2 id="sec-alerts-title" className="sec-h2">
-              Platform security alerts {data.alerts.length > 0 && <span className="sec-count">({data.alerts.length})</span>}
+            <h2 id="sec-alerts-title" className="sec-h2" ref={alertsHeadingRef} tabIndex={-1}>
+              Platform security alerts {openAlerts.length > 0 && <span className="sec-count">({openAlerts.length})</span>}
             </h2>
             <p className="sec-alerts-note">{data.alerts_note}</p>
             {data.alerts.length === 0 ? (
               <div className="sec-empty sec-empty-small">
                 No platform security alerts in this window. That is what this server saw; it does not prove nothing else happened.
               </div>
+            ) : openAlerts.length === 0 ? (
+              <div className="sec-empty sec-empty-small">Every alert in this window is acknowledged. New activity on any of them raises it again.</div>
             ) : (
-              data.alerts.map((a) => <AlertCard key={a.id} alert={a} />)
+              openAlerts.map((a) => <AlertCard key={a.id} alert={a} onAcknowledged={() => void acknowledged()} />)
+            )}
+            {acknowledgedAlerts.length > 0 && (
+              <details className="sec-details sec-acknowledged">
+                <summary>Acknowledged ({acknowledgedAlerts.length})</summary>
+                <p className="sec-alerts-note">
+                  These alerts were reviewed by a security admin. If the same activity continues after the acknowledgement, the alert
+                  returns to the list above.
+                </p>
+                {acknowledgedAlerts.map((a) => (
+                  <AlertCard key={a.id} alert={a} />
+                ))}
+              </details>
             )}
           </section>
 

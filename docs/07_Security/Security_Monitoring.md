@@ -43,6 +43,16 @@ A valid key is a valid identity. The server cannot tell the owner from a thief b
 - **Not covered:** a thief who stays on the same network as the owner, uses the key slowly, and creates few cases raises none of these alerts. Step-up MFA for approving, exporting and closing (ADR-015) is the control that addresses that, and it is not built.
 - **Audit:** the case audit trail records who created each case. It does not record the source address of the creation (the sightings table gives addresses by key and time, not by action).
 
+### Acknowledging an alert (added 2026-12-11, migration 0009)
+
+A security admin can acknowledge an alert with a reason: `POST /api/v1/security/alerts/{alert_id}/acknowledge`, body `{"reason": "..."}` (trimmed, 5 to 500 characters; unknown fields refused). The alert id must be 12 lowercase hex characters (else 422) and the alert must exist in the current derivation over the last 168 hours (else 404 "No current alert with that id"). Other roles, the `ingest` role and legacy machine keys get 403 before any validation; no key gets 401.
+
+- **Stored:** one row in `security_alert_acknowledgements` (`backend/app/models/security_event.py`) copying the alert as it was (id, rule, subject, severity, last seen, count), the reason, the admin's analyst id (FK, ON DELETE RESTRICT) and username, and `acknowledged_at` set by the database clock. The table is append-only: on PostgreSQL a trigger rejects UPDATE, DELETE and TRUNCATE, and the runtime role `aisop_app` holds only SELECT and INSERT (granted by the migration; `scripts/demo_up.ps1` re-revokes after its broad grant).
+- **Shown:** the overview adds `acknowledged` (`null` or `{by, at, reason}`) to each alert and `acknowledged_count`. An alert counts as acknowledged while the latest acknowledgement's `alert_last_seen` is at or after the alert's current `last_seen`, so **any newer activity raises it again**. Order and severity are unchanged. The page moves acknowledged alerts into a collapsed "Acknowledged" section showing who, when and the reason as text.
+- **Not changed:** the webhook notifier (`current_alerts()`) still dispatches every alert; an acknowledgement does not silence notifications.
+- **Logged:** one info line with the alert id, rule and admin name. The reason text is not logged.
+- **Not covered:** there is no un-acknowledge; a mistaken acknowledgement stays in the table and is superseded only by newer activity. The acknowledgement is not part of the case audit hash chain (it has no case).
+
 ## What is never stored
 
 API keys or any part of one, request bodies, headers other than a cleaned user agent. Control characters are removed from everything attacker-controlled before storage and the page escapes it on display. Tested in `backend/tests/unit/test_security_events.py`.

@@ -28,6 +28,7 @@ import {
   CaseSeverity,
   HealthResponse,
   MeResponse,
+  SecurityAlertAcknowledgementRecord,
   SecurityOverview,
   AssuranceOverview,
   GateCheckResult,
@@ -186,6 +187,14 @@ class ApiClient {
   /** Security admin only: suspicious requests the server observed in the last `hours` hours (1 to 168). */
   public async getSecurityOverview(hours: number, signal?: AbortSignal): Promise<SecurityOverview> {
     return this.request<SecurityOverview>(`/api/v1/security/overview?hours=${encodeURIComponent(String(hours))}`, { signal });
+  }
+
+  /** Security admin only: acknowledge a current platform security alert with a reason (5 to 500 characters). Append-only. */
+  public async acknowledgeSecurityAlert(alertId: string, reason: string): Promise<SecurityAlertAcknowledgementRecord> {
+    return this.request<SecurityAlertAcknowledgementRecord>(`/api/v1/security/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
   }
 
   /** How verdicts are decided, the controls in force, what was measured and the known limits. Human roles only. */
