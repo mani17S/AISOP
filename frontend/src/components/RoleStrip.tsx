@@ -9,6 +9,7 @@
 import React from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { GlobalRole } from '../types';
+import { TwoStepPanel } from './TwoStepPanel';
 
 const ROLE_NAMES: Record<string, string> = {
   security_admin: 'Security admin',
@@ -60,6 +61,7 @@ export const RoleStrip: React.FC = () => {
         <p className="role-strip-note">
           {identity ? 'Set by the server from your API key. The server decides every request from your key, whatever this screen shows.' : 'Preview only. The server decides what each API key may do.'}
         </p>
+        {identity && <TwoStepPanel />}
       </details>
     </section>
   );

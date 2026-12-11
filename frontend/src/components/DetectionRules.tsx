@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { DetectionCandidate, DetectionCandidates, DetectionReview } from '../types';
+import { withStepUp } from './StepUp';
 
 const BAND_TEXT: Record<string, string> = {
   LOWER_RISK_UNMEASURED: 'Lower risk (not measured)',
@@ -35,7 +36,8 @@ export const RuleReview: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.reviewDetectionRule(caseId, { rule_sha256: c.rule_sha256, decision, note: note.trim() || undefined, ...run });
+      const updated = await withStepUp('detection_review', (code) =>
+        api.reviewDetectionRule(caseId, { rule_sha256: c.rule_sha256, decision, note: note.trim() || undefined, ...run }, code));
       setReview(updated);
       onReviewed?.(updated);
       setNote('');
@@ -50,7 +52,7 @@ export const RuleReview: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      const out = await api.exportDetectionRule(caseId, c.rule_sha256);
+      const out = await withStepUp('detection_export', (code) => api.exportDetectionRule(caseId, c.rule_sha256, code));
       const url = URL.createObjectURL(new Blob([out.sigma_yaml], { type: 'application/x-yaml' }));
       const link = document.createElement('a');
       link.href = url;

@@ -133,6 +133,18 @@ const FIXED_CODE_MESSAGES: Record<string, string> = {
     'You started this investigation run, so another case lead must approve it. Ask a second lead, or hand the case over to one.',
 };
 
+/** Step-up verification codes (backend app/services/mfa_service.py) and the text the screen shows for each. The words avoid
+ *  "authenticat", "credential" and "API key", which SetupNotice reads as a key problem. */
+export const STEP_UP_MESSAGES: Record<string, string> = {
+  MFA_CODE_REQUIRED: 'This action needs the 6-digit code from your two-step verification app.',
+  MFA_CODE_INVALID: 'That code was not accepted. It may be mistyped, expired or already used. Wait for the next code and try again.',
+  MFA_ENROLMENT_REQUIRED: 'This action needs two-step verification. Set it up under Your role, Two-step verification, then try again.',
+  MFA_NOT_CONFIGURED: 'Two-step verification is not available on this server right now. Ask the operator.',
+  MFA_TOO_MANY_ATTEMPTS: 'Too many wrong codes. Wait a few minutes before trying again.',
+  MFA_ALREADY_ENABLED: 'Two-step verification is already on for this account.',
+  MFA_NOT_ENROLLED: 'Two-step verification is not set up for this account yet.',
+};
+
 const GENERIC_SERVER = 'The server could not complete the request. Try again, or contact an administrator.';
 const GENERIC_REQUEST = 'The request could not be processed. Check the entered values and try again.';
 
@@ -150,6 +162,13 @@ export function apiErrorFromResponse(
   // The id inside the envelope is server generated; the header carries the same value. Prefer the envelope.
   const requestId = envelope?.requestId ?? safeRequestId(requestIdHeader);
   const code = envelope?.code;
+  // Two-step verification (ADR-015 option 1): fixed, polite text, checked before the status defaults (a 401 here is about the
+  // verification code, not the key, so the key-setup advice must not be shown).
+  const stepUp = code ? STEP_UP_MESSAGES[code] : undefined;
+  if (stepUp) {
+    const wait = status === 429 && retryAfterHeader && /^\d{1,4}$/.test(retryAfterHeader) ? ` Try again in ${retryAfterHeader} seconds.` : '';
+    return new ApiError(status === 429 ? 'rate_limit' : 'validation', status, withReference(stepUp + wait, requestId), requestId, code);
+  }
   if (status === 429) {
     const wait = retryAfterHeader && /^\d{1,4}$/.test(retryAfterHeader) ? `${retryAfterHeader} seconds` : 'a moment';
     return new ApiError('rate_limit', status, `Too many requests. Please wait ${wait} before retrying.`, requestId, code);

@@ -23,6 +23,7 @@ import { ApiError } from '../services/errors';
 import { VerificationNote, LEGACY_GROUNDING_EXPLANATION } from './VerificationNote';
 import { ClassGlyph } from './EvidenceClassMark';
 import { LeadHandover, focusLeadHandover } from './LeadHandover';
+import { withStepUp } from './StepUp';
 import { CaseResponse, IncidentPriority, MultiSourceClaim, MultiSourceIncident, MultiSourceInvestigation, MultiSourceRationale, MultiSourceReview, MultiSourceSufficiency } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { explainRecordCode, whatWouldRaiseVerdict } from '../utils/explain';
@@ -896,7 +897,7 @@ export const ReviewStep: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      const out = await api.exportMultiSourceReport(caseId, privacySafe);
+      const out = await withStepUp('multisource_export', (code) => api.exportMultiSourceReport(caseId, privacySafe, code));
       const url = URL.createObjectURL(new Blob([out.markdown], { type: 'text/markdown' }));
       const link = document.createElement('a');
       link.href = url;
@@ -917,7 +918,8 @@ export const ReviewStep: React.FC<{
     setError(null);
     setSelfApprovalRefused(false);
     try {
-      setReview(await api.reviewMultiSourceInvestigation(caseId, { decision, evidence_fingerprint: fingerprint, investigation_id: investigationId, note: note.trim() || undefined }));
+      setReview(await withStepUp('multisource_review', (code) =>
+        api.reviewMultiSourceInvestigation(caseId, { decision, evidence_fingerprint: fingerprint, investigation_id: investigationId, note: note.trim() || undefined }, code)));
       setNote('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The review could not be recorded.');

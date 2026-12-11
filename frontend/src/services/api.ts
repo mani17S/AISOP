@@ -28,6 +28,8 @@ import {
   CaseSeverity,
   HealthResponse,
   MeResponse,
+  MfaEnrolment,
+  MfaStatus,
   SecurityAlertAcknowledgementRecord,
   SecurityOverview,
   AssuranceOverview,
@@ -56,6 +58,12 @@ import { normalizeApiKey } from '../utils/apiKey';
 import { ApiError, apiErrorFromResponse, networkApiError, safeRequestId, unreadableResponseError } from './errors';
 
 const AISOP_KEY_SHAPE = /aisop_(?:live|test)_[0-9a-f]{16}_[0-9a-f]{64}/g;
+
+/** The header that carries a two-step verification code for one sensitive request (ADR-015 option 1). Never stored. */
+export const STEP_UP_HEADER = 'X-AISOP-TOTP';
+
+/** Headers for one request: the 6-digit code when the caller has one, nothing otherwise. */
+export const stepUpHeaders = (code?: string): Record<string, string> => (code ? { [STEP_UP_HEADER]: code } : {});
 
 class ApiClient {
   private inMemoryApiKey: string = '';
@@ -182,6 +190,28 @@ class ApiClient {
   /** Who the server says the caller is. Presentation only: the server decides every request from the key. */
   public async getMe(signal?: AbortSignal): Promise<MeResponse> {
     return this.request<MeResponse>('/api/v1/auth/me', { signal });
+  }
+
+  // ── Two-step verification (TOTP step-up, ADR-015 option 1) ─────────────────
+
+  /** The caller's own state and which actions need a code. Human roles only. */
+  public async getMfaStatus(signal?: AbortSignal): Promise<MfaStatus> {
+    return this.request<MfaStatus>('/api/v1/mfa/status', { signal });
+  }
+
+  /** Start (or restart) setting up an authenticator. Returns the setup key, only while unconfirmed. */
+  public async startMfaEnrolment(): Promise<MfaEnrolment> {
+    return this.request<MfaEnrolment>('/api/v1/mfa/enrol/start', { method: 'POST' });
+  }
+
+  /** Confirm the authenticator with a current 6-digit code; turns two-step verification on. */
+  public async confirmMfaEnrolment(code: string): Promise<MfaStatus> {
+    return this.request<MfaStatus>('/api/v1/mfa/enrol/confirm', { method: 'POST', body: JSON.stringify({ code }) });
+  }
+
+  /** Turn two-step verification off; needs a current code. */
+  public async disableMfa(code: string): Promise<MfaStatus> {
+    return this.request<MfaStatus>('/api/v1/mfa/disable', { method: 'POST', body: JSON.stringify({ code }) });
   }
 
   /** Security admin only: suspicious requests the server observed in the last `hours` hours (1 to 168). */
@@ -325,10 +355,11 @@ class ApiClient {
   }
 
   /** Hand the case to another lead. Audited server-side with the reason; the caller becomes an investigator. */
-  public async transferCaseLead(caseId: string, targetAnalystId: string, reason: string): Promise<CaseResponse> {
+  public async transferCaseLead(caseId: string, targetAnalystId: string, reason: string, totp?: string): Promise<CaseResponse> {
     return this.request<CaseResponse>(`/api/v1/cases/${encodeURIComponent(caseId)}/lead`, {
       method: 'POST',
       body: JSON.stringify({ target_analyst_id: targetAnalystId, reason }),
+      headers: stepUpHeaders(totp),
     });
   }
 
@@ -413,13 +444,13 @@ class ApiClient {
   }
 
   /** Case lead's decision on one exact candidate rule text (ADR-012 DE-5). */
-  public async reviewDetectionRule(caseId: string, body: { rule_sha256: string; decision: 'approved' | 'rejected'; note?: string; investigation_id: string; evidence_fingerprint: string }): Promise<DetectionReview> {
-    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/review`, { method: 'POST', body: JSON.stringify(body) });
+  public async reviewDetectionRule(caseId: string, body: { rule_sha256: string; decision: 'approved' | 'rejected'; note?: string; investigation_id: string; evidence_fingerprint: string }, totp?: string): Promise<DetectionReview> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/review`, { method: 'POST', body: JSON.stringify(body), headers: stepUpHeaders(totp) });
   }
 
   /** The exact approved rule text. The server refuses (409) unless the case lead approved it for the current evidence. */
-  public async exportDetectionRule(caseId: string, ruleSha256: string): Promise<{ filename: string; sigma_yaml: string; rule_sha256: string }> {
-    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/${encodeURIComponent(ruleSha256)}/export`);
+  public async exportDetectionRule(caseId: string, ruleSha256: string, totp?: string): Promise<{ filename: string; sigma_yaml: string; rule_sha256: string }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/detections/${encodeURIComponent(ruleSha256)}/export`, { headers: stepUpHeaders(totp) });
   }
 
   /** How the case verdict moved between stored investigation runs, and why. Read-only. */
@@ -433,16 +464,17 @@ class ApiClient {
   }
 
   /** Record the case lead's review (approve or reject) of the latest investigation. Lead only; bound to the fingerprint the reviewer saw. */
-  public async reviewMultiSourceInvestigation(caseId: string, body: MultiSourceReviewRequest): Promise<MultiSourceReview> {
+  public async reviewMultiSourceInvestigation(caseId: string, body: MultiSourceReviewRequest, totp?: string): Promise<MultiSourceReview> {
     return this.request<MultiSourceReview>(
       `/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/review`,
-      { method: 'POST', body: JSON.stringify(body) }
+      { method: 'POST', body: JSON.stringify(body), headers: stepUpHeaders(totp) }
     );
   }
 
   /** Released report for the latest investigation. The server refuses (409) unless the case lead approved this exact result. */
-  public async exportMultiSourceReport(caseId: string, privacySafe = false): Promise<{ filename: string; markdown: string; evidence_fingerprint: string }> {
-    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/export${privacySafe ? '?privacy_safe=true' : ''}`);
+  public async exportMultiSourceReport(caseId: string, privacySafe = false, totp?: string): Promise<{ filename: string; markdown: string; evidence_fingerprint: string }> {
+    return this.request(`/api/v1/cases/${encodeURIComponent(caseId)}/investigations/multisource/export${privacySafe ? '?privacy_safe=true' : ''}`,
+      { headers: stepUpHeaders(totp) });
   }
 
   /** Import aisop.evidence/1 envelopes into a case. The server validates every record; malformed ones are quarantined. */

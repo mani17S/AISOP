@@ -8,6 +8,7 @@
 import React, { useId, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { CaseResponse, LeadCandidate } from '../types';
+import { withStepUp } from './StepUp';
 
 /** Same bounds as the backend LeadTransferRequest.reason (min_length 5, max_length 500). */
 export const HANDOVER_REASON_MIN = 5;
@@ -91,7 +92,7 @@ export const LeadHandover: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.transferCaseLead(caseId, chosen.analyst_id, reason.trim());
+      const updated = await withStepUp('lead_transfer', (code) => api.transferCaseLead(caseId, chosen.analyst_id, reason.trim(), code));
       onHandedOver(updated, chosen);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The case could not be handed over.');

@@ -1101,3 +1101,23 @@ export interface GateCheckResult {
   duration_ms?: number | null;
   scenarios?: GateCheckScenario[] | null;
 }
+
+/** Two-step verification (TOTP step-up, ADR-015 option 1). GET /api/v1/mfa/status. */
+export type StepUpAction = 'multisource_review' | 'multisource_export' | 'detection_review' | 'detection_export' | 'lead_transfer';
+
+export interface MfaStatus {
+  enrolled: boolean;
+  enabled: boolean;
+  enforcement: 'off' | 'enrolled' | 'required';
+  required_for: StepUpAction[];
+  server_configured: boolean;
+}
+
+/** POST /api/v1/mfa/enrol/start. The setup key is returned only while the enrolment is unconfirmed. */
+export interface MfaEnrolment {
+  secret: string;
+  otpauth_uri: string;
+  digits: number;
+  period: number;
+  algorithm: string;
+}

@@ -20,6 +20,7 @@ import { PrivacyPolicy, TermsOfService } from './pages/Legal';
 import { Landing } from './pages/Landing';
 import { NoKeyPage } from './components/NoKeyPage';
 import { RoleStrip } from './components/RoleStrip';
+import { StepUpHost } from './components/StepUp';
 import { useAuth } from './contexts/AuthContext';
 
 const ShellBody: React.FC = () => {
@@ -60,6 +61,7 @@ const ShellBody: React.FC = () => {
       <div className="app-container">
         <Navbar currentTab={currentTab} onSelectTab={handleSelectTab} />
         <RoleStrip />
+        <StepUpHost />
 
         <main className="main-content">
           <ErrorBoundary fallbackTitle="Application view error">
