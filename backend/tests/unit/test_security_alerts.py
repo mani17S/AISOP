@@ -71,6 +71,14 @@ def test_one_stray_404_is_not_a_probing_alert():
 
 # ── a key that works after guessing ───────────────────────────────────────────────────────────────────────────
 
+def test_each_key_used_after_guessing_gets_its_own_alert_id():
+    """Two different keys accepted from the guessing address are two alerts, so each can be reviewed and acknowledged separately."""
+    alerts = run([ev("auth_failed", "203.0.113.7", count=6, minutes_ago=30)],
+                 [seen("a" * 16, "203.0.113.7", first_minutes_ago=10), seen("b" * 16, "203.0.113.7", first_minutes_ago=9, user="lee", client="lee-pc")])
+    found = [x for x in alerts if x["rule"] == "key_used_after_guessing"]
+    assert len(found) == 2 and len({x["id"] for x in found}) == 2
+
+
 def test_a_valid_key_used_from_an_address_that_was_guessing_keys_is_critical():
     alerts = run([ev("auth_failed", "203.0.113.7", count=6, minutes_ago=30)], [seen("a" * 16, "203.0.113.7", first_minutes_ago=10)])
     [a] = [x for x in alerts if x["rule"] == "key_used_after_guessing"]

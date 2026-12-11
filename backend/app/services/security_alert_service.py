@@ -128,6 +128,7 @@ def derive_alerts(events: Iterable[Any], sightings: Iterable[Any], case_creation
                     "This is the pattern of a stolen or guessed key being used. If it is not the owner, the holder can read assigned cases and create new ones.",
                     f"Confirm with {s.username} right away. If it was not them, revoke this key now (backend/scripts/revoke_api_key.py), then review the cases that account created or changed in the audit trail.",
                     failure_first[ip], _aware(s.last_seen), failures[ip],
+                    ident=f"{ip}|{s.username}|{s.client_name}",  # one alert per key, so each can be reviewed and acknowledged on its own
                 )
             )
 
