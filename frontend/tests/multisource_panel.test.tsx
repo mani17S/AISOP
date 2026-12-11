@@ -787,3 +787,14 @@ describe('AISOP incident priority (ADR-022)', () => {
     assert.ok(!html.includes('—') &&!/\p{Extended_Pictographic}/u.test(html));
   });
 });
+
+describe('who sees the review buttons (matches the server rule)', () => {
+  it('any current case lead, including a tier-1 analyst, may review; a non-lead may not', async () => {
+    const { reviewAllowed } = await import('../src/components/MultiSourcePanel');
+    assert.equal(reviewAllowed(true, false), true);   // tier-1 lead: button shown; the server refuses self-approval with 409
+    assert.equal(reviewAllowed(true, true), true);
+    assert.equal(reviewAllowed(false, true), false);  // tier-2 member who is not the lead
+    assert.equal(reviewAllowed(undefined, true), true);
+    assert.equal(reviewAllowed(undefined, false), false);
+  });
+});

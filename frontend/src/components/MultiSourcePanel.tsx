@@ -702,6 +702,14 @@ interface MultiSourcePanelProps {
   onLeadChanged?: (updated: CaseResponse) => void;
 }
 
+/**
+ * Who sees Approve / Reject: the same rule the server enforces (require_case_role LEAD). Any current case lead may record a review,
+ * whatever their global role; a lead approving their own run gets 409 SELF_APPROVAL_REFUSED from the server, with the hand-over hint.
+ * Only when the workspace did not say whether the viewer leads the case does the global role decide (unchanged older behaviour).
+ */
+export const reviewAllowed = (isCaseLead: boolean | undefined, globalRoleMayClose: boolean): boolean =>
+  isCaseLead === true || (isCaseLead === undefined && globalRoleMayClose);
+
 export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, caseClosed, initialResult, initialStale, onInvestigationChanged, isCaseLead, onLeadChanged }) => {
   const { canSynthesizeReports, canCloseCase } = useAuth();
   const [result, setResult] = useState<MultiSourceInvestigation | null>(initialResult ?? null);
@@ -831,7 +839,7 @@ export const MultiSourcePanel: React.FC<MultiSourcePanelProps> = ({ caseId, case
         />
       )}
       {aiResult && <AiResultSection data={aiResult} />}
-      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} investigationId={result.investigation_id} caseClosed={caseClosed} canReview={canCloseCase() && isCaseLead !== false} isCaseLead={isCaseLead} onLeadChanged={onLeadChanged} />}
+      {result && <ReviewStep caseId={caseId} fingerprint={result.evidence_fingerprint} investigationId={result.investigation_id} caseClosed={caseClosed} canReview={reviewAllowed(isCaseLead, canCloseCase())} isCaseLead={isCaseLead} onLeadChanged={onLeadChanged} />}
       {result && (
         <section aria-label={result.use_llm ? 'Stored investigation' : 'Deterministic analysis'}>
           <h3>{result.use_llm ? 'Stored investigation (includes an AI-assisted analysis)' : 'Deterministic analysis'}</h3>
